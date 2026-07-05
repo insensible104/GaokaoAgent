@@ -4,12 +4,13 @@ PathFinder Lite is a public demo of an evidence-first Gaokao volunteer-planning 
 
 ## Current Status: Project Closeout And Post-Score-Season Consolidation
 
-As of 2026-07-05, PathFinder is closed out as a 2026 live delivery effort. The Gaokao score-release window has passed, and the system did not complete the evidence, redaction, authentication, counselor-signoff, and outcome-validation gates required for responsible family-facing advice this year.
+As of 2026-07-05, PathFinder is closed out as a 2026 live delivery effort. In Guangdong, the regular 2026 Gaokao volunteer-filling window has already closed; the system did not complete the evidence, redaction, authentication, counselor-signoff, and outcome-validation gates required for responsible family-facing advice this year.
 
 The project is being preserved as a post-season research and product asset:
 
 - current safe use: internal research, retrospective analysis, opportunity hypothesis generation, and workflow review;
 - current unsafe use: final family-facing application advice or claims of improved 2026 admission outcomes;
+- current timing boundary: no regular 2026 volunteer-plan change path remains; do not reframe the project as an emergency征集志愿 delivery tool without a separate audited workflow;
 - next direction: one reviewed retrospective case, one honest outcome audit, then 2027-oriented evidence-system preparation.
 
 Start with:
