@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
-import { GaokaoAgentForm } from "@/components/GaokaoAgentForm";
+import { GaokaoPlannerIntake } from "@/components/GaokaoPlannerIntake";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 // 修复P3-1: 代码分割 - 懒加载非关键组件
@@ -23,6 +23,7 @@ import { buildApiUrl } from "@/lib/api";
 import { buildDeliveryReadinessSummary } from "@/lib/deliveryReadiness";
 import { fetchReviewedEvidenceRecords } from "@/lib/evidenceAutopilotApi";
 import type { DeliveryManifest } from "@/components/InternalDeliveryReview";
+import { startUserHarnessRun } from "@/features/harness/userFlow";
 
 const appBasePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 const buildAppPath = (path: string) => `${appBasePath}${path.startsWith("/") ? path : `/${path}`}`;
@@ -263,6 +264,7 @@ function AppContent() {
     new URLSearchParams(window.location.search).get("demo") === "external-plan-audit";
   const showAdmissionsOpportunityDemo =
     import.meta.env.DEV || import.meta.env.VITE_SHOW_ADMISSIONS_DEMO === "true";
+  const showResearchArchive = new URLSearchParams(window.location.search).get("research-archive") === "1";
 
   // 修复：添加AbortController ref，用于取消请求
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -301,6 +303,10 @@ function AppContent() {
     setError(null);
     setResult(null);
     setDeliveryProfile(data.delivery_profile || null);
+
+    // Keep the existing product result and user flow. Harness records this
+    // same request in the background for durable events and later replay.
+    void startUserHarnessRun(data).catch(() => undefined);
 
     // 修复：只显示初始状态，等待真实的agent日志
     setProgressSteps([
@@ -591,7 +597,7 @@ function AppContent() {
   return (
     <div className={publicShellClass}>
       <div className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8">
-        <header className="flagship-hero mb-8 overflow-hidden border border-[#102033] bg-[#1F5E99] text-white">
+        <header className="hidden">
           <div className="grid min-h-[520px] grid-cols-1 lg:grid-cols-[0.92fr_1.08fr]">
             <div className="flex flex-col justify-between border-b border-[#78A7D8] p-6 lg:border-b-0 lg:border-r lg:p-8">
               <div>
@@ -698,10 +704,34 @@ function AppContent() {
           </div>
         </header>
 
+        <header className="mb-8 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="border border-[#D7DED8] bg-[#F1F5EF] px-6 py-8 sm:px-8 sm:py-10">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#6D776F]">PathFinder / 我的升学方案</p>
+            <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-tight tracking-normal text-[#102033] sm:text-5xl">
+              从资料开始，逐步形成一份适合你的志愿方案
+            </h1>
+            <p className="mt-4 max-w-2xl text-base leading-7 text-[#58665C]">
+              先填写最关键的成绩资料，系统会先给你一版可检查的候选。之后再补充偏好、职业兴趣和风险边界。
+            </p>
+          </div>
+          <aside className="border border-[#D7DED8] bg-white p-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#6D776F]">方案进度</p>
+            <div className="mt-4 space-y-3 text-sm">
+              <div className="flex items-center justify-between border-b border-[#E5EAE2] pb-3"><span className="text-[#58665C]">基础资料</span><b className="text-[#C14E2A]">待开始</b></div>
+              <div className="flex items-center justify-between border-b border-[#E5EAE2] pb-3"><span className="text-[#58665C]">候选比较</span><b className="text-[#A2ACA4]">待生成</b></div>
+              <div className="flex items-center justify-between"><span className="text-[#58665C]">方案确认</span><b className="text-[#A2ACA4]">待生成</b></div>
+            </div>
+            <p className="mt-5 border-l-2 border-[#0F766E] pl-3 text-xs leading-5 text-[#6D776F]">资料会保存在当前方案中，后续可以继续调整。</p>
+          </aside>
+        </header>
+
         {/* Main Content */}
         <main>
           {!result && !isAnalyzing && !error && (
             <div className="space-y-6">
+              <GaokaoPlannerIntake onSubmit={handleSubmit} />
+              {showResearchArchive && (
+              <div className="hidden">
               <section className="grid grid-cols-1 gap-0 border border-[#C8D8EA] bg-[#F8FBFF] lg:grid-cols-[1.15fr_1fr_1fr_1fr]">
                 <div className="border-b border-[#C8D8EA] p-5 lg:border-b-0 lg:border-r">
                   <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#C14E2A]">
@@ -747,7 +777,7 @@ function AppContent() {
               </section>
               <section className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
                 <div className="border border-[#C8D8EA] bg-white p-4">
-                  <GaokaoAgentForm onSubmit={handleSubmit} />
+                  <div />
                 </div>
                 <aside className="border border-[#C8D8EA] bg-[#EAF3FF] p-5">
                   <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#64748B]">研究品味校准</p>
@@ -768,6 +798,8 @@ function AppContent() {
                     <AdmissionsOpportunityDemoCasePanel />
                   </section>
                 </Suspense>
+              )}
+              </div>
               )}
             </div>
           )}

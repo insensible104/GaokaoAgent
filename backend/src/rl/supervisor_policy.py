@@ -441,6 +441,8 @@ class HeuristicSupervisorPolicy:
         )
 
     def decide_after_game(self, state: SupervisorState) -> SupervisorDecision:
+        if state.get("quantitative_blocker"):
+            return self._quantitative_rejection_decision(state, "after_game")
         intent: IntentClassification | None = state.get("intent_classification")
         loop_history = state.get("loop_history", [])
         game_matrix = state.get("game_matrix")
@@ -611,6 +613,8 @@ class HeuristicSupervisorPolicy:
         )
 
     def decide_after_critic(self, state: SupervisorState) -> SupervisorDecision:
+        if state.get("quantitative_blocker"):
+            return self._quantitative_rejection_decision(state, "after_critic")
         audit: AuditResult | None = state.get("audit_result")
         retry_count = state.get("retry_count", 0)
         loop_history = state.get("loop_history", [])
@@ -684,6 +688,18 @@ class HeuristicSupervisorPolicy:
             ],
             rationale=f"Critic requested reroute to {reroute_to}.",
             metadata={"audit_issues": audit.issues[:5]},
+        )
+
+    def _quantitative_rejection_decision(self, state, stage) -> SupervisorDecision:
+        # A data rejection cannot be overridden by learned/LLM routing or an old PASS.
+        return SupervisorDecision(
+            stage=stage,
+            policy_name=POLICY_NAME,
+            selected_action=SupervisorAction.END.value,
+            candidate_actions=[SupervisorAction.END.value],
+            rationale="Quantitative input was rejected; research cannot restore admission.",
+            observation=build_observation({**state, "game_matrix": None, "report_draft": None}, stage),
+            metadata={"quantitative_blocker": state["quantitative_blocker"]},
         )
 
     def _decision(
@@ -760,14 +776,15 @@ class HeuristicSupervisorPolicy:
 def compute_episode_summary(state: SupervisorState) -> SupervisorEpisodeSummary:
     """Compute a proxy reward for offline orchestration learning."""
     audit: AuditResult | None = state.get("audit_result")
-    approved = bool(audit and audit.is_approved)
-    has_result = bool(state.get("report_draft") or state.get("research_report"))
+    quantitative_blocked = bool(state.get("quantitative_blocker"))
+    approved = bool(not quantitative_blocked and audit and audit.is_approved)
+    has_result = bool(not quantitative_blocked and (state.get("report_draft") or state.get("research_report")))
     trace = state.get("orchestration_trace", [])
     retry_count = int(state.get("retry_count", 0))
     issue_count = len(audit.issues) if audit else 0
     negative_ratio = _negative_step_ratio(state)
     protocol_violation_count = len(_protocol_violations(state))
-    game_matrix = state.get("game_matrix")
+    game_matrix = None if quantitative_blocked else state.get("game_matrix")
     volunteer_plan = getattr(game_matrix, "volunteer_plan", None) if game_matrix else None
 
     components: Dict[str, float] = {
@@ -851,6 +868,7 @@ def persist_trace(
         ),
         "loop_type": state["active_loop"].value if state.get("active_loop") else None,
         "trace": state.get("orchestration_trace", []),
+        "quantitative_blocker": state.get("quantitative_blocker"),
         "deliberation_summaries": [
             summary.model_dump() if hasattr(summary, "model_dump") else summary
             for summary in state.get("deliberation_summaries", [])

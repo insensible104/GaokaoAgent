@@ -32,6 +32,7 @@ from recommendation.student_profile_assessment import (
 from utils.audit_logger import audit_logger
 from utils.rate_limiter import RateLimiter
 from evidence_autopilot_api import router as evidence_autopilot_router
+from harness_control_plane_client import HarnessControlPlaneError, run_analysis as run_harness_analysis
 
 
 logging.basicConfig(level=logging.INFO)
@@ -156,6 +157,8 @@ class RecommendationProfileInput(BaseModel):
     medical_restrictions: Optional[dict[str, bool]] = None
     subject_scores: Optional[dict[str, int]] = None
     career_assessment: Optional[CareerAssessmentInput] = None
+    career_target_roles: list[str] = Field(default_factory=list)
+    career_required_pathways: list[str] = Field(default_factory=list)
 
     @field_validator("subject_group", mode="before")
     @classmethod
@@ -204,6 +207,7 @@ class QueryResponse(BaseModel):
     intent_type: Optional[str] = None
     loop_type: Optional[str] = None
     game_matrix: Optional[dict[str, Any]] = None
+    quantitative_blocker: Optional[dict[str, Any]] = None
     user_profile: Optional[dict[str, Any]] = None
     debug_logs: list = Field(default_factory=list)
     orchestration_trace: Optional[list] = None
@@ -240,6 +244,8 @@ class DeliveryProfileInput(BaseModel):
     mbti_type: Optional[str] = None
     mbti_source: Optional[str] = None
     career_values: list[str] = Field(default_factory=list)
+    career_target_roles: list[str] = Field(default_factory=list)
+    career_required_pathways: list[str] = Field(default_factory=list)
     field_provenance: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("subject_group", mode="before")
@@ -477,6 +483,8 @@ def _build_delivery_profile(input_profile: DeliveryProfileInput):
         mbti_type=input_profile.mbti_type,
         mbti_source=input_profile.mbti_source,
         career_values=input_profile.career_values,
+        career_target_roles=input_profile.career_target_roles,
+        career_required_pathways=input_profile.career_required_pathways,
         field_provenance=input_profile.field_provenance,
     )
 
@@ -609,9 +617,53 @@ async def analyze_application(request: QueryRequest, req: Request):
         user_message = build_user_message(request)
         explicit_profile = build_explicit_profile_payload(request)
 
+        if os.getenv("PATHFINDER_HARNESS_CONTROL_PLANE", "0").strip().lower() in {"1", "true", "yes", "on"}:
+            try:
+                harness_result = await run_harness_analysis(
+                    {
+                        "message": user_message,
+                        "score": request.score,
+                        "rank": request.rank,
+                        "subject_group": request.subject_group,
+                        "scores": request.scores.model_dump(exclude_none=True) if request.scores else None,
+                        "delivery_profile": request.delivery_profile.model_dump(exclude_none=True) if request.delivery_profile else None,
+                        "explicit_profile": explicit_profile,
+                        "session_id": session_id,
+                    }
+                )
+            except HarnessControlPlaneError as exc:
+                logger.error("Harness control plane failed", exc_info=True)
+                raise HTTPException(status_code=503, detail="Harness 控制平面暂时不可用，请稍后重试") from exc
+
+            duration_ms = int((time.time() - start_time) * 1000)
+            audit_logger.log_analysis(
+                session_id=session_id,
+                ip_address=client_ip,
+                score=request.score,
+                rank=request.rank,
+                subject_group=request.subject_group,
+                success=harness_result.success,
+                duration_ms=duration_ms,
+            )
+            return QueryResponse(
+                success=harness_result.success,
+                message=harness_result.message,
+                report=harness_result.report,
+                research_report=harness_result.research_report,
+                game_matrix=harness_result.game_matrix,
+                quantitative_blocker=harness_result.quantitative_blocker,
+                user_profile=harness_result.user_profile,
+                debug_logs=harness_result.debug_logs or [],
+                orchestration_trace=harness_result.orchestration_trace or [],
+                orchestration_reward=harness_result.orchestration_reward,
+                agent_messages=harness_result.agent_messages or [],
+                deliberation_summaries=harness_result.deliberation_summaries or [],
+            )
+
         initial_state: SupervisorState = {
             "messages": [HumanMessage(content=user_message)],
             "explicit_profile": explicit_profile or None,
+            "quantitative_blocker": None,
             "intent_classification": None,
             "active_loop": None,
             "loop_history": [],
@@ -665,11 +717,17 @@ async def analyze_application(request: QueryRequest, req: Request):
         audit = final_state.get("audit_result")
         game_matrix = final_state.get("game_matrix")
         user_profile = final_state.get("user_profile")
+        quantitative_blocker = final_state.get("quantitative_blocker")
 
         success = False
         warning_message = None
 
-        if active_loop and _enum_value(active_loop) == "slow":
+        if quantitative_blocker:
+            from engines.quantitative_boundary import QUANTITATIVE_BLOCK_MESSAGE
+            warning_message = QUANTITATIVE_BLOCK_MESSAGE
+            report_draft = None
+            game_matrix = None
+        elif active_loop and _enum_value(active_loop) == "slow":
             success = research_report is not None
         elif report_draft and game_matrix:
             success = True
@@ -705,6 +763,7 @@ async def analyze_application(request: QueryRequest, req: Request):
             intent_type=_enum_value(primary_intent) if primary_intent else None,
             loop_type=_enum_value(active_loop) if active_loop else None,
             game_matrix=_to_plain_data(game_matrix),
+            quantitative_blocker=quantitative_blocker,
             user_profile=_to_plain_data(user_profile),
             debug_logs=final_state.get("debug_logs", []),
             orchestration_trace=final_state.get("orchestration_trace", []),

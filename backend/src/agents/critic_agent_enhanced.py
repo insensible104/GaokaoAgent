@@ -6,6 +6,7 @@ from typing import List
 
 from models.state import SupervisorState
 from models.audit_result import AuditResult, AuditStatus
+from engines.quantitative_boundary import quantitative_rejection_update
 from models.step_reward import StepReward, ToolCallType, create_step_reward
 from prompts.critic import critic_audit_prompt
 from utils.agent_bus import get_messages_for_stage, publish_agent_message, remember
@@ -21,6 +22,10 @@ def critic_agent_node(state: SupervisorState) -> dict:
     2. 记录 Step-Level Reward
     3. 根据负奖励决定是否回退
     """
+    if state.get("quantitative_blocker"):
+        return quantitative_rejection_update(
+            state["quantitative_blocker"], current_agent="critic_agent",
+        )
     print("[Critic Agent] 启动增强审计...")
 
     report = state.get("report_draft")

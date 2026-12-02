@@ -10,6 +10,8 @@ from models.state import SupervisorState
 from models.game_matrix import GameMatrix, MajorGroupRow, StrategyTag, VolatilityLevel
 from engines.enrollment_loader import EnrollmentPlanLoader
 from engines.quant_engine import GaokaoQuantEngine
+from engines.group_year_history import HistoryAdmissionError, require_forecast_history
+from engines.quantitative_boundary import quantitative_rejection_update
 from engines.monte_carlo_sim import monte_carlo_admission_probability
 from engines.probability import classify_strategy_tag, calculate_admission_probability
 from recommendation.policy_config import TAIL_RISK_SCORE_PENALTY_WEIGHT
@@ -397,6 +399,9 @@ def game_agent_node(state: SupervisorState) -> dict:
     profile = state["user_profile"]
     if not profile:
         return {
+            **quantitative_rejection_update({
+                "code": "missing_profile", "reasons": ["missing_user_profile"],
+            }, current_agent="game_agent"),
             "current_agent": "game_agent",
             "debug_logs": ["[ERROR] Game Agent: 缺少用户画像"],
             "messages": [AIMessage(content="错误：缺少用户画像")]
@@ -405,6 +410,9 @@ def game_agent_node(state: SupervisorState) -> dict:
     # 修复新问题6：检查rank是否为None
     if not profile.rank or profile.rank <= 0:
         return {
+            **quantitative_rejection_update({
+                "code": "invalid_rank", "reasons": ["missing_or_nonpositive_rank"],
+            }, current_agent="game_agent"),
             "current_agent": "game_agent",
             "debug_logs": ["[ERROR] Game Agent: 缺少有效的位次信息"],
             "messages": [AIMessage(content="错误：需要提供您的高考位次才能进行推荐。请告诉我您的全省位次。")]
@@ -424,12 +432,16 @@ def game_agent_node(state: SupervisorState) -> dict:
         engine = GaokaoQuantEngine(data_dir=data_dir)
         enrollment_loader = EnrollmentPlanLoader(data_dir=data_dir)
         target_year = int(os.getenv("GAOKAO_TARGET_YEAR", str(date.today().year)))
+        forecast_as_of = os.getenv("GAOKAO_AS_OF")
         data_vintage = inspect_recommendation_data_vintage(
             data_dir,
             target_year=target_year,
         )
     except Exception as e:
         return {
+            **quantitative_rejection_update({
+                "code": "engine_initialization_failed", "reasons": [str(e)],
+            }, current_agent="game_agent"),
             "current_agent": "game_agent",
             "debug_logs": [f"[ERROR] Game Agent: 引擎初始化失败 - {e}"],
             "messages": [AIMessage(content=f"数据加载失败：{e}")]
@@ -448,11 +460,18 @@ def game_agent_node(state: SupervisorState) -> dict:
     major_groups = engine.search_major_groups(
         user_rank=profile.rank,
         subject_group=profile.subject_group,
-        target_count=candidate_pool_size   # 动态候选池大小
+        target_count=candidate_pool_size,  # 动态候选池大小
+        target_year=target_year,
     )
 
     if major_groups.empty:
         return {
+            **quantitative_rejection_update({
+                "code": "no_historical_candidates", "target_year": target_year,
+                "as_of": forecast_as_of, "reasons": ["no_candidates_before_target_year"],
+            }, current_agent="game_agent"),
+            "game_matrix": None,
+            "report_draft": None,
             "current_agent": "game_agent",
             "debug_logs": ["[WARN] Game Agent: 未找到匹配的专业组"],
             "messages": [AIMessage(content="抱歉，未找到符合您位次的专业组")]
@@ -478,6 +497,9 @@ def game_agent_node(state: SupervisorState) -> dict:
 
     # 为每个专业组计算录取概率和策略标签
     major_group_rows = []
+    history_rejections = []
+    candidate_rejections = []
+    admitted_history_count = 0
     probability_calibration_path = _resolve_probability_calibration_path()
     for _, group in major_groups.iterrows():
         school = group['school']
@@ -513,8 +535,18 @@ def game_agent_node(state: SupervisorState) -> dict:
         # 获取该专业组的历史数据
         hist_data = engine.get_major_group_history(
             school=school,
-            major_group=major_group_code
+            major_group=major_group_code,
+            school_code=school_code,
+            subject_group=profile.subject_group,
+            target_year=target_year,
+            as_of=forecast_as_of,
         )
+        try:
+            hist_data = require_forecast_history(hist_data, target_year=target_year)
+        except HistoryAdmissionError as exc:
+            history_rejections.append(f"{school}-{major_group_code}: {exc}")
+            continue
+        admitted_history_count += 1
 
         # === 问题8修复：舆情修正（可选）===
         # 注意：舆情分析需要调用Tavily API，较慢且有成本
@@ -566,6 +598,7 @@ def game_agent_node(state: SupervisorState) -> dict:
                 )
                 if not fallback_result:
                     print(f"[WARN] Fallback也失败，跳过 {school}-{major_group_code}")
+                    candidate_rejections.append(f"{school}-{major_group_code}: probability_fallback_empty")
                     continue
 
                 # 使用fallback结果
@@ -578,6 +611,9 @@ def game_agent_node(state: SupervisorState) -> dict:
                 print(f"[OK] Fallback成功: {school}-{major_group_code} (概率={admission_prob:.1%})")
             except Exception as fallback_error:
                 print(f"[ERROR] Fallback也失败: {fallback_error}")
+                candidate_rejections.append(
+                    f"{school}-{major_group_code}: probability_computation_failed:{type(fallback_error).__name__}"
+                )
                 continue
         except Exception as e:
             # 修复：其他未预期的异常（应该记录并重新抛出或跳过）
@@ -592,6 +628,7 @@ def game_agent_node(state: SupervisorState) -> dict:
                 )
                 if not fallback_result:
                     print(f"[WARN] Fallback也失败，跳过 {school}-{major_group_code}")
+                    candidate_rejections.append(f"{school}-{major_group_code}: probability_fallback_empty")
                     continue
 
                 # 使用fallback结果
@@ -604,12 +641,16 @@ def game_agent_node(state: SupervisorState) -> dict:
                 print(f"[OK] Fallback成功: {school}-{major_group_code} (概率={admission_prob:.1%})")
             except Exception as fallback_error:
                 print(f"[ERROR] Fallback失败，跳过 {school}-{major_group_code}: {fallback_error}")
+                candidate_rejections.append(
+                    f"{school}-{major_group_code}: probability_computation_failed:{type(fallback_error).__name__}"
+                )
                 continue
 
         raw_admission_prob = admission_prob
 
         # 过滤仍基于原始历史模拟，避免经验校准映射改变候选搜索边界。
         if raw_admission_prob < 0.20:
+            candidate_rejections.append(f"{school}-{major_group_code}: admission_probability_below_threshold")
             continue  # 录取概率太低，放弃
 
         # 计算rank_diff（用于后续分析）
@@ -649,6 +690,7 @@ def game_agent_node(state: SupervisorState) -> dict:
         # 修复问题7：如果所有专业评分都失败，跳过该专业组
         if school_signal.average_score <= 0:
             print(f"[SKIP] {school}-{major_group_code}: 无法计算综合评分（所有专业评分失败）")
+            candidate_rejections.append(f"{school}-{major_group_code}: major_scoring_failed")
             continue
 
         # 该专业组的平均综合评分
@@ -674,6 +716,7 @@ def game_agent_node(state: SupervisorState) -> dict:
         # 如果专业组全部是黑名单专业，直接跳过
         if full_major_names and is_blacklist_risk and len(blacklist_majors_in_group) == len(full_major_names):
             print(f"[SKIP] {school}-{major_group_code}: 全部为黑名单专业 {blacklist_majors_in_group}")
+            candidate_rejections.append(f"{school}-{major_group_code}: all_majors_blacklisted")
             continue
 
         # 如果部分是黑名单，降低综合评分（惩罚20%）
@@ -811,6 +854,28 @@ def game_agent_node(state: SupervisorState) -> dict:
         row.decision_trace = build_decision_trace(row)
 
         major_group_rows.append(row)
+
+    if not major_group_rows:
+        only_history_rejections = admitted_history_count == 0 and bool(history_rejections)
+        blocker_code = "history_not_admitted" if only_history_rejections else "no_eligible_candidates"
+        rejection_reasons = history_rejections + candidate_rejections or ["no_candidates_after_prefilter"]
+        return {
+            **quantitative_rejection_update({
+                "code": blocker_code, "target_year": target_year,
+                "as_of": forecast_as_of, "reasons": rejection_reasons,
+            }, current_agent="game_agent"),
+            "game_matrix": None,
+            "report_draft": None,
+            "current_agent": "game_agent",
+            "debug_logs": [f"[BLOCKED] {blocker_code}: 没有可用于方案生成的专业组"] + rejection_reasons,
+            "messages": [AIMessage(content=(
+                "当前历史数据缺少可核验的官方专业组投档位次、完整身份或跨年延续证据，"
+                "已停止概率计算和志愿方案生成，请先补齐数据。"
+            ) if only_history_rejections else (
+                "没有满足量化条件和专业约束的候选，已停止志愿方案生成。"
+                "请核查计算失败或候选排除原因；不能用研究报告替代有效方案。"
+            ))],
+        }
 
     plan_change_count = _attach_online_plan_changes(
         major_group_rows,
@@ -1035,7 +1100,9 @@ def game_agent_node(state: SupervisorState) -> dict:
         )
 
     # 合并推理过程到debug_logs（不包含触发标记，那个只用于内部检测）
-    all_debug_logs = [debug_msg] + [
+    all_debug_logs = [debug_msg] + [f"[HISTORY_REJECTED] {reason}" for reason in history_rejections] + [
+        f"[CANDIDATE_REJECTED] {reason}" for reason in candidate_rejections
+    ] + [
         f"[REASONING] {msg}"
         for msg in reasoning_insights
         if not msg.startswith("[TRIGGER_DEEP_RESEARCH]")
@@ -1043,6 +1110,9 @@ def game_agent_node(state: SupervisorState) -> dict:
 
     return {
         "game_matrix": game_matrix,
+        "quantitative_blocker": None,
+        "audit_result": None,
+        "human_approved": False,
         "agent_messages": publish_agent_message(
             sender="game_agent",
             stage="post_game_deliberation",

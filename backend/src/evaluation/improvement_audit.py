@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from evaluation.quant_lab import assignment_comparison_blocked, assignment_metrics_blocked
+
 
 TARGETS = {
     "success_rate": 0.95,
@@ -36,6 +38,29 @@ RISK_BAND_ORDER = [
     "solid_target",
     "safe_anchor",
 ]
+
+ASSIGNMENT_METRICS = {
+    "preferred_major_hit_rate", "blacklist_hit_rate", "tail_assignment_rate",
+}
+
+
+def _assignment_blocker(payload: dict[str, Any], *, source: str) -> dict[str, Any]:
+    return _finding(
+        severity="P0",
+        area="major_assignment_observability",
+        finding="专业去向不完整或统计口径不兼容，专业命中与尾部风险指标不可比较",
+        target="resolved-assignment-v2 requires complete, compatible assignment observations",
+        recommendation="补齐未知专业去向；条件命中率与缺失值不能作为零风险或策略改进证据。",
+        evidence={
+            "source": source,
+            **{key: payload.get(key) for key in (
+                "assignment_metric_version", "major_assignment_metrics_comparable",
+                "major_assignment_metrics_status", "major_assignment_resolved_count",
+                "major_assignment_unknown_count", "assignment_metric_denominator",
+                "assignment_outcome_basis",
+            )},
+        },
+    )
 
 
 def _float(payload: dict[str, Any], key: str, default: float = 0.0) -> float:
@@ -91,6 +116,9 @@ def _finding(
 
 def _audit_backtest(summary: dict[str, Any]) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
+    incomplete_assignments = assignment_metrics_blocked(summary)
+    if incomplete_assignments:
+        findings.append(_assignment_blocker(summary, source="backtest"))
     checks = [
         (
             "success_rate",
@@ -130,6 +158,8 @@ def _audit_backtest(summary: dict[str, Any]) -> list[dict[str, Any]]:
         ),
     ]
     for metric, higher_is_better, finding, recommendation in checks:
+        if incomplete_assignments and metric in ASSIGNMENT_METRICS:
+            continue
         value = _float(summary, metric)
         target = TARGETS[metric]
         severity = _severity(metric, value, target, higher_is_better=higher_is_better)
@@ -152,6 +182,8 @@ def _audit_backtest(summary: dict[str, Any]) -> list[dict[str, Any]]:
 def _audit_calibration(calibration: dict[str, Any]) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     overall = calibration.get("overall", {}) or {}
+    if assignment_metrics_blocked(overall):
+        findings.append(_assignment_blocker(overall, source="calibration.overall"))
     for metric, recommendation in [
         (
             "absolute_calibration_error",
@@ -233,8 +265,24 @@ def _audit_calibration(calibration: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _audit_ablation(ablation: dict[str, Any]) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
+    summaries = ablation.get("summaries") or {}
+    incomplete_variants = {
+        variant for variant, summary in summaries.items() if assignment_metrics_blocked(summary)
+    }
+    for variant in sorted(incomplete_variants):
+        findings.append(_assignment_blocker(summaries[variant], source=f"ablation.{variant}"))
     deltas = ablation.get("deltas_vs_full", {}) or {}
     for variant, delta in deltas.items():
+        if assignment_metrics_blocked(delta):
+            findings.append(_assignment_blocker(delta, source=f"ablation.delta.{variant}"))
+            continue
+        if "full" in incomplete_variants or variant in incomplete_variants:
+            # Success still exists in the source summary, but cannot establish
+            # a better tradeoff while the assignment-risk deltas are unknown.
+            continue
+        if assignment_comparison_blocked(summaries.get(variant) or {}, summaries.get("full") or {}):
+            findings.append(_assignment_blocker(summaries.get(variant) or {}, source=f"ablation.comparison.{variant}"))
+            continue
         success_delta = _float(delta, "success_rate")
         preferred_delta = _float(delta, "preferred_major_hit_rate")
         tail_delta = _float(delta, "tail_assignment_rate")

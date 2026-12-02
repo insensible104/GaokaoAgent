@@ -13,6 +13,7 @@ from typing import Any, Iterable, Sequence
 
 from models.game_matrix import VolunteerPlan
 from models.user_profile import UserProfile
+from evaluation.metrics import assignment_observability, major_assignment_status
 
 
 METRIC_FIELDS = [
@@ -179,19 +180,23 @@ def attach_slice_tags_to_per_case(
 
 
 def _summarize_case_rows(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    summary: dict[str, Any] = {"case_count": len(rows)}
+    summary: dict[str, Any] = {"case_count": len(rows), **assignment_observability(rows)}
+    resolved = [row for row in rows if major_assignment_status(row) == "resolved"]
+    assignment_fields = {"selected_major_hit", "preferred_major_hit", "blacklist_hit", "tail_assignment_hit"}
     for field in METRIC_FIELDS:
+        cohort = resolved if field in assignment_fields else rows
         summary[f"{field}_rate"] = round(
-            _mean([1.0 if row.get(field) else 0.0 for row in rows]),
+            _mean([1.0 if row.get(field) else 0.0 for row in cohort]),
             6,
-        )
+        ) if cohort or field not in assignment_fields else None
     for field in MEAN_FIELDS:
+        cohort = resolved if field == "assigned_major_utility" else rows
         values = [
             _safe_float(row.get(field))
-            for row in rows
+            for row in cohort
             if row.get(field) is not None
         ]
-        summary[f"average_{field}"] = round(_mean(values), 6)
+        summary[f"average_{field}"] = round(_mean(values), 6) if values or field != "assigned_major_utility" else None
     return summary
 
 
@@ -244,6 +249,12 @@ def strongest_slice_regressions(
         baseline = by_slice_variant.get((slice_tag, baseline_variant))
         if not baseline:
             continue
+        if row.get(metric) is None or baseline.get(metric) is None:
+            continue
+        if metric in {"selected_major_hit_rate", "preferred_major_hit_rate", "blacklist_hit_rate", "tail_assignment_hit_rate", "average_assigned_major_utility"} and not (
+            row.get("major_assignment_metrics_comparable") and baseline.get("major_assignment_metrics_comparable")
+        ):
+            continue
         delta = _safe_float(row.get(metric)) - _safe_float(baseline.get(metric))
         if delta < 0:
             regressions.append(
@@ -265,8 +276,10 @@ def build_markdown_slice_scoreboard(scoreboard: dict[str, Any]) -> str:
         "",
         f"Minimum cases per slice: {scoreboard.get('min_case_count', 1)}",
         "",
-        "| Variant | Slice | Cases | Success | Preferred | Blacklist | Tail | Wasted | Avg Utility |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "Assignment metrics use resolved admitted cases only. N/A means no resolved labels; incomplete assignments are not comparable. Legacy score/audit consumers require migration.",
+        "",
+        "| Variant | Slice | Cases | Success | Preferred | Blacklist | Tail | Resolved | Unknown | Wasted | Avg Utility |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for row in scoreboard.get("rows", []):
         lines.append(
@@ -277,17 +290,19 @@ def build_markdown_slice_scoreboard(scoreboard: dict[str, Any]) -> str:
                     f"`{row.get('slice', '')}`",
                     str(row.get("case_count", 0)),
                     f"{_safe_float(row.get('success_rate')) * 100:.1f}%",
-                    f"{_safe_float(row.get('preferred_major_hit_rate')) * 100:.1f}%",
-                    f"{_safe_float(row.get('blacklist_hit_rate')) * 100:.1f}%",
-                    f"{_safe_float(row.get('tail_assignment_hit_rate')) * 100:.1f}%",
+                    "N/A" if row.get('preferred_major_hit_rate') is None else f"{row['preferred_major_hit_rate'] * 100:.1f}%",
+                    "N/A" if row.get('blacklist_hit_rate') is None else f"{row['blacklist_hit_rate'] * 100:.1f}%",
+                    "N/A" if row.get('tail_assignment_hit_rate') is None else f"{row['tail_assignment_hit_rate'] * 100:.1f}%",
+                    str(row.get("major_assignment_resolved_count", 0)),
+                    str(row.get("major_assignment_unknown_count", 0)),
                     f"{_safe_float(row.get('wasted_score_risk_rate')) * 100:.1f}%",
-                    f"{_safe_float(row.get('average_assigned_major_utility')):.3f}",
+                    "N/A" if row.get('average_assigned_major_utility') is None else f"{row['average_assigned_major_utility']:.3f}",
                 ]
             )
             + " |"
         )
     if not scoreboard.get("rows"):
-        lines.append("| `empty` | `empty` | 0 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.000 |")
+        lines.append("| `empty` | `empty` | 0 | 0.0% | N/A | N/A | N/A | 0 | 0 | 0.0% | N/A |")
 
     regressions = strongest_slice_regressions(scoreboard)
     lines.extend(["", "## Strongest Success Regressions", ""])

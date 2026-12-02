@@ -1,0 +1,52 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/backend/src \
+    PATHFINDER_HARNESS_DB=/data/harness.db
+
+WORKDIR /app
+
+# The Harness default path only needs these packages. Legacy graph runtime
+# dependencies can be added at build time with INSTALL_LEGACY_DEPS=1; CLI and
+# server packages are intentionally excluded because API/Worker do not import
+# them and their open-ended resolver graph made production builds unstable.
+ARG INSTALL_LEGACY_DEPS=0
+RUN python -m pip install --no-cache-dir \
+    "fastapi==0.128.0" \
+    "httpx==0.28.1" \
+    "pydantic==2.12.5" \
+    "python-dotenv==1.2.1" \
+    "uvicorn==0.40.0" \
+    && if [ "${INSTALL_LEGACY_DEPS}" = "1" ]; then \
+      python -m pip install --no-cache-dir \
+        "langgraph>=0.2.6" \
+        "langchain>=0.3.19" \
+        "langchain-google-genai" \
+        "langchain-openai" \
+        "langchain-ollama" \
+        "langchain-community" \
+        "google-genai" \
+        "pandas>=2.0.0" \
+        "numpy>=1.24.0" \
+        "scipy>=1.10.0" \
+        "scikit-learn>=1.3.0" \
+        "tavily-python" \
+        "openpyxl>=3.1.0" \
+        "pymupdf>=1.26.7"; \
+    fi \
+    && python -m pip install --no-cache-dir "fastapi==0.128.0" "starlette==0.50.0"
+
+COPY backend/src /app/backend/src
+
+RUN addgroup --system harness \
+    && adduser --system --ingroup harness harness \
+    && mkdir -p /data \
+    && chown -R harness:harness /data /app
+
+USER harness
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=2)"
+
+CMD ["uvicorn", "pathfinder_harness.api:app", "--host", "0.0.0.0", "--port", "8001"]

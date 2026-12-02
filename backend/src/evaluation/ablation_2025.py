@@ -151,9 +151,14 @@ def _build_variant_plan(
     )
 
 
-def _delta_vs_full(summary: dict, full_summary: dict) -> dict[str, float]:
+def _delta_vs_full(summary: dict, full_summary: dict) -> dict[str, float | None]:
+    assignment_metrics = {"selected_major_hit_rate", "preferred_major_hit_rate", "blacklist_hit_rate", "tail_assignment_rate", "average_assigned_major_utility"}
     return {
-        metric: round(float(summary.get(metric, 0.0)) - float(full_summary.get(metric, 0.0)), 6)
+        metric: (
+            None if summary.get(metric) is None or full_summary.get(metric) is None
+            or (metric in assignment_metrics and not (summary.get("major_assignment_metrics_comparable") and full_summary.get("major_assignment_metrics_comparable")))
+            else round(float(summary[metric]) - float(full_summary[metric]), 6)
+        )
         for metric in DELTA_METRICS
     }
 
@@ -233,8 +238,8 @@ def run_ablation_backtest_records(
     }
 
 
-def _pct(value: float) -> str:
-    return f"{value * 100:.1f}%"
+def _pct(value: float | None) -> str:
+    return "N/A" if value is None else f"{value * 100:.1f}%"
 
 
 def build_markdown_ablation_report(result: dict) -> str:
@@ -243,9 +248,10 @@ def build_markdown_ablation_report(result: dict) -> str:
         "# 2025 Backtest Ablation Report",
         "",
         f"Cases: {result.get('case_count', 0)}",
+        "Assignment rates use resolved admitted cases only; unknown labels are excluded and their count is shown. Incomplete assignment metrics are not comparable; legacy score/audit consumers require migration.",
         "",
-        "| Variant | Cases | Success | Preferred Major | Blacklist | Tail Assignment | Avg Utility | Delta Success | Delta Preferred |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Variant | Cases | Success | Preferred Major | Blacklist | Tail Assignment | Resolved | Unknown | Avg Utility | Delta Success | Delta Preferred |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     full_summary = result.get("summaries", {}).get("full", {})
     for variant in result.get("variants", []):
@@ -255,7 +261,7 @@ def build_markdown_ablation_report(result: dict) -> str:
         delta_preferred = "" if variant == "full" else _pct(delta.get("preferred_major_hit_rate", 0.0))
         if variant == "full":
             delta_success = _pct(0.0)
-            delta_preferred = _pct(0.0)
+            delta_preferred = _pct(0.0 if summary.get("major_assignment_metrics_comparable") else None)
         lines.append(
             "| "
             + " | ".join(
@@ -263,10 +269,12 @@ def build_markdown_ablation_report(result: dict) -> str:
                     f"`{variant}`",
                     str(summary.get("case_count", 0)),
                     _pct(float(summary.get("success_rate", 0.0))),
-                    _pct(float(summary.get("preferred_major_hit_rate", 0.0))),
-                    _pct(float(summary.get("blacklist_hit_rate", 0.0))),
-                    _pct(float(summary.get("tail_assignment_rate", 0.0))),
-                    f"{float(summary.get('average_assigned_major_utility', 0.0)):.3f}",
+                    _pct(summary.get("preferred_major_hit_rate")),
+                    _pct(summary.get("blacklist_hit_rate")),
+                    _pct(summary.get("tail_assignment_rate")),
+                    str(summary.get("major_assignment_resolved_count", 0)),
+                    str(summary.get("major_assignment_unknown_count", 0)),
+                    "N/A" if summary.get('average_assigned_major_utility') is None else f"{summary['average_assigned_major_utility']:.3f}",
                     delta_success,
                     delta_preferred,
                 ]
@@ -294,9 +302,9 @@ def build_markdown_ablation_report(result: dict) -> str:
                         f"`{row.get('slice', '')}`",
                         str(row.get("case_count", 0)),
                         _pct(float(row.get("success_rate", 0.0))),
-                        _pct(float(row.get("preferred_major_hit_rate", 0.0))),
-                        _pct(float(row.get("blacklist_hit_rate", 0.0))),
-                        _pct(float(row.get("tail_assignment_hit_rate", 0.0))),
+                        _pct(row.get("preferred_major_hit_rate")),
+                        _pct(row.get("blacklist_hit_rate")),
+                        _pct(row.get("tail_assignment_hit_rate")),
                     ]
                 )
                 + " |"

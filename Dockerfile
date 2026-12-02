@@ -5,6 +5,7 @@ WORKDIR /app/frontend
 COPY frontend/package.json ./
 COPY frontend/package-lock.json ./
 RUN npm ci
+COPY data/evidence_autopilot/real_case_v0.json /app/data/evidence_autopilot/real_case_v0.json
 COPY frontend/ ./
 RUN npm run build
 

@@ -7,9 +7,11 @@ recommendation, but only reads these outcome schemas after a plan is frozen.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
+
+AssignmentStatus = Literal["not_admitted", "unresolved", "resolved"]
 
 
 class ActualMajorGroupOutcome(BaseModel):
@@ -54,7 +56,9 @@ class ChoiceBacktestOutcome(BaseModel):
     selected_major_hit: bool = False
     preferred_major_hit: bool = False
     blacklist_hit: bool = False
-    tail_assignment_hit: bool = False
+    major_assignment_status: Optional[AssignmentStatus] = None
+    assignment_metric_version: Optional[str] = None
+    tail_assignment_hit: Optional[bool] = None
     is_first_hit: bool = False
     failure_reason: str = ""
 
@@ -75,12 +79,14 @@ class PlanBacktestResult(BaseModel):
     selected_major_hit: bool = False
     preferred_major_hit: bool = False
     blacklist_hit: bool = False
-    tail_assignment_hit: bool = False
+    major_assignment_status: Optional[AssignmentStatus] = None
+    assignment_metric_version: Optional[str] = None
+    tail_assignment_hit: Optional[bool] = None
     wasted_score_risk: bool = False
     sliding: bool = False
     failure_reason: str = ""
     choice_outcomes: List[ChoiceBacktestOutcome] = Field(default_factory=list)
-    metrics: Dict[str, float] = Field(default_factory=dict)
+    metrics: Dict[str, Optional[float]] = Field(default_factory=dict)
 
 
 class BacktestAggregateMetrics(BaseModel):
@@ -89,11 +95,22 @@ class BacktestAggregateMetrics(BaseModel):
     case_count: int
     success_rate: float
     sliding_rate: float
-    selected_major_hit_rate: float
-    preferred_major_hit_rate: float
-    blacklist_hit_rate: float
-    tail_assignment_rate: float
+    selected_major_hit_rate: Optional[float]
+    preferred_major_hit_rate: Optional[float]
+    blacklist_hit_rate: Optional[float]
+    tail_assignment_rate: Optional[float]
     wasted_score_rate: float
     average_first_hit_index: float
     average_first_hit_margin: float
-    average_assigned_major_utility: float
+    average_assigned_major_utility: Optional[float]
+    group_admitted_count: int = 0
+    major_assignment_resolved_count: int = 0
+    major_assignment_unknown_count: int = 0
+    tail_assignment_count: int = 0
+    tail_assignment_denominator: int = 0
+    major_assignment_metrics_comparable: bool = False
+    major_assignment_metrics_status: str = "no_resolved_assignments"
+    assignment_metric_denominator: str = "resolved_admitted"
+    assignment_metric_version: str = "resolved-assignment-v2"
+    assignment_outcome_basis: str = "cutoff_replay_proxy"
+    legacy_assignment_consumers_require_migration: bool = True

@@ -111,6 +111,24 @@ def test_query_request_scores_raw_career_assessment_into_profile_payload():
     assert payload["_field_provenance"]["mbti_type"] == "user_explicit"
 
 
+def test_query_request_preserves_explicit_career_targets_for_plan_gates():
+    request = QueryRequest(
+        message="鎴戞兂瑕佺煡閬撲笓涓氬拰鏈潵鑱屼笟鐨勮仈绯汇€?",
+        score=620,
+        rank=12000,
+        subject_group="physics",
+        delivery_profile={
+            "career_target_roles": ["software_engineer"],
+            "career_required_pathways": ["employment", "graduate_school"],
+        },
+    )
+
+    payload = main.build_explicit_profile_payload(request)
+
+    assert payload["career_target_roles"] == ["software_engineer"]
+    assert payload["career_required_pathways"] == ["employment", "graduate_school"]
+
+
 def test_runtime_status_exposes_backend_and_agent_capabilities():
     status = get_runtime_status()
 

@@ -12,6 +12,8 @@ from typing import Any
 
 from models.game_matrix import AdjustmentAdvice, StrategyTag, VolunteerChoice, VolunteerPlan
 from models.user_profile import RiskTolerance, UserProfile
+from pathfinder_harness.domains.gaokao.career_path import CareerPathEvidence
+from pathfinder_harness.domains.gaokao.plan_constraints import audit_plan_constraints
 
 
 CHECK_WEIGHTS = {
@@ -22,6 +24,7 @@ CHECK_WEIGHTS = {
     "tail_and_adjustment_risk": 0.16,
     "hard_boundary_compliance": 0.10,
     "decision_evidence": 0.08,
+    "domain_constraints": 0.10,
 }
 
 
@@ -278,7 +281,43 @@ def _decision_evidence(plan: VolunteerPlan) -> dict[str, Any]:
     )
 
 
-def audit_plan_quality(plan: VolunteerPlan, profile: UserProfile | None = None) -> dict[str, Any]:
+def _domain_constraints(
+    plan: VolunteerPlan,
+    profile: UserProfile | None,
+    career_evidence_by_id: dict[str, CareerPathEvidence] | None,
+) -> dict[str, Any]:
+    report = audit_plan_constraints(plan, profile, career_evidence_by_id)
+    if report.status.value == "blocked":
+        score = 0.0
+    elif report.status.value == "human_review":
+        score = 0.55
+    else:
+        score = 1.0
+    result = _check(
+        check="domain_constraints",
+        label="棰嗗煙纭害鏉熶笌鑱屼笟璺緞",
+        score=score,
+        evidence=[
+            f"constraint_status={report.status.value}",
+            f"finding_count={len(report.findings)}",
+        ],
+        missing=[finding.message for finding in report.findings],
+        recommendation=(
+            "鍏堝畬鎴愪笓涓氱粍濉啋锛岃ˉ榻愯 職业路径证据，"
+            "鍐嶈繘鍏ヤ笓涓氬～鎶ュ鏍告垨浜や粯銆?"
+        ),
+    )
+    if report.status.value == "blocked":
+        result["severity"] = "P0"
+    return result
+
+
+def audit_plan_quality(
+    plan: VolunteerPlan,
+    profile: UserProfile | None = None,
+    *,
+    career_evidence_by_id: dict[str, CareerPathEvidence] | None = None,
+) -> dict[str, Any]:
     """Return deterministic diagnostics for one ordered volunteer plan."""
     checked_plan = _ensure_statistics(plan)
     checks = [
@@ -289,6 +328,7 @@ def audit_plan_quality(plan: VolunteerPlan, profile: UserProfile | None = None) 
         _tail_and_adjustment_risk(checked_plan),
         _hard_boundary_compliance(checked_plan),
         _decision_evidence(checked_plan),
+        _domain_constraints(checked_plan, profile, career_evidence_by_id),
     ]
     total_score = sum(item["score"] * item["weight"] for item in checks) / sum(CHECK_WEIGHTS.values())
     findings = [
@@ -311,6 +351,7 @@ def audit_plan_quality(plan: VolunteerPlan, profile: UserProfile | None = None) 
         item
         for item in findings
         if item["severity"] == "P0" or item["area"] == "hard_boundary_compliance"
+        or (item["area"] == "domain_constraints" and item["severity"] == "P0")
     ]
     status = "pass"
     if hard_blockers:
@@ -327,6 +368,11 @@ def audit_plan_quality(plan: VolunteerPlan, profile: UserProfile | None = None) 
         "checks": checks,
         "finding_count": len(findings),
         "findings": findings,
+        "constraint_status": next(
+            item["evidence"][0].split("=", 1)[1]
+            for item in checks
+            if item["check"] == "domain_constraints"
+        ),
         "advisor_standard": (
             "Agency-grade volunteer plans need a real safety floor, a risk-policy-consistent "
             "rush/target/safe structure, low hard-boundary violations, and evidence for key rows."

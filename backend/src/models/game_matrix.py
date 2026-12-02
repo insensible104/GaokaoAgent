@@ -65,6 +65,10 @@ class MajorOption(BaseModel):
     is_blacklisted: bool = False
     major_rank_risk: float = Field(default=0.5, ge=0, le=1)
     career_fit_score: Optional[float] = Field(default=None, ge=0, le=1)
+    career_path_evidence_refs: List[str] = Field(
+        default_factory=list,
+        description="Evidence refs supporting the major's documented study-to-career paths.",
+    )
     risk_reasons: List[str] = Field(default_factory=list)
 
 
@@ -75,6 +79,11 @@ class VolunteerChoice(BaseModel):
     school_name: str
     major_group_code: str
     major_choices: List[MajorOption] = Field(default_factory=list)
+    available_major_count: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Number of majors available in the current official group snapshot.",
+    )
     obey_adjustment: bool = True
     adjustment_advice: AdjustmentAdvice = AdjustmentAdvice.CAUTIOUS
 

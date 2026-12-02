@@ -32,6 +32,7 @@ class SupervisorState(TypedDict):
 
     # Agent 2 输出
     game_matrix: Optional[GameMatrix]
+    quantitative_blocker: Optional[dict]  # Deterministic rejection; research cannot clear it.
 
     # Agent 3 输出（Quant 报告）
     report_draft: Optional[ReportDraft]

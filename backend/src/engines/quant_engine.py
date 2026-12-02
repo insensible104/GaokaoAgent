@@ -4,7 +4,12 @@ import numpy as np
 from pathlib import Path
 from typing import Optional, Dict, List, Tuple  # 修复问题4：添加Tuple导入
 import glob
+import hashlib
+import re
 from functools import lru_cache  # 修复P2：添加LRU缓存优化性能
+from engines.group_year_history import (
+    HistoryAdmissionError, build_group_year_history, history_key_matches, normalize_history_rows,
+)
 
 
 def _stratified_candidate_selection(
@@ -79,6 +84,7 @@ class GaokaoQuantEngine:
         """
         self.data_dir = Path(data_dir)
         self.df: Optional[pd.DataFrame] = None
+        self.raw_df: Optional[pd.DataFrame] = None
         self.available_years: List[int] = []  # 可用的数据年份
         self._load_data()
         self._detect_available_years()
@@ -114,6 +120,15 @@ class GaokaoQuantEngine:
                 # 立即清洗列名，避免合并时列名不一致
                 df.columns = df.columns.str.strip().str.replace('\r\n', '').str.replace('\n', '').str.replace('\r', '')
 
+                # Logical CSV record numbers (multiline headers are not physical lines).
+                df['_source_file'] = str(Path(file).resolve())
+                df['_source_record'] = range(2, len(df) + 2)
+                df['_source_sha256'] = hashlib.sha256(Path(file).read_bytes()).hexdigest()
+                subject_match = re.fullmatch(r'\d{4}_(physics|history)\.csv', Path(file).name)
+                if subject_match and 'subject_group' not in df and '科类' not in df:
+                    df['subject_group'] = {'physics': '物理', 'history': '历史'}[subject_match[1]]
+                    df['_subject_group_source'] = 'source_filename'
+
                 dfs.append(df)
                 print(f"[OK] 加载: {Path(file).name} ({len(df)} 行)")
             except Exception as e:
@@ -123,6 +138,8 @@ class GaokaoQuantEngine:
             raise ValueError("没有成功加载任何数据文件")
 
         self.df = pd.concat(dfs, ignore_index=True)
+        # Keep rows lost by legacy candidate cleaning for admission diagnostics.
+        self.raw_df = normalize_history_rows(self.df)
 
         # 数据清洗
         self._clean_data()
@@ -149,6 +166,10 @@ class GaokaoQuantEngine:
         for old, new in column_mapping.items():
             if old in self.df.columns:
                 self.df[new] = self.df[old]
+
+        # min_rank remains a legacy candidate-search proxy, never an official label.
+        if '最低分平均排位' in self.df:
+            self.df['min_rank_kind'] = 'major_rank_proxy'
 
         # 确保关键字段为数值类型
         numeric_cols = ['min_rank', 'quota', 'year']
@@ -188,20 +209,17 @@ class GaokaoQuantEngine:
         - 返回[2022,2023,2024,2025]（最近4年）
         """
         if not self.available_years:
-            print("[WARN] 没有可用年份数据，使用默认年份[2021,2022,2023,2024]")
-            return [2021, 2022, 2023, 2024]
+            print("[WARN] 没有可用年份数据")
+            return []
+        if num_years <= 0:
+            return []
 
         # 如果没有指定target_year，使用最新年份+1
         if target_year is None:
             target_year = max(self.available_years) + 1
 
-        # 从target_year往前推num_years年，并过滤出实际存在的年份
-        potential_years = list(range(target_year - num_years, target_year))
-        historical_years = [y for y in potential_years if y in self.available_years]
-
-        # 如果过滤后不足num_years，尽可能使用所有可用年份
-        if len(historical_years) < num_years:
-            historical_years = self.available_years[-num_years:]  # 使用最近的N年
+        # Missing years never relax the target-year cutoff.
+        historical_years = sorted(y for y in self.available_years if y < target_year)[-num_years:]
 
         print(f"[INFO] 使用历史年份: {historical_years} (预测 {target_year} 年)")
         return historical_years
@@ -250,10 +268,16 @@ class GaokaoQuantEngine:
         self,
         school: str,
         major_group: str,
-        years: Optional[List[int]] = None
+        years: Optional[List[int]] = None,
+        *,
+        target_year: Optional[int] = None,
+        as_of: Optional[str] = None,
+        province: Optional[str] = None,
+        subject_group: Optional[str] = None,
+        school_code: Optional[str] = None,
     ) -> pd.DataFrame:
         """
-        获取某院校专业组的历史数据（用于概率计算）
+        获取年度证据容器；仅 history_admission.forecast_eligible 可用于概率计算。
 
         Args:
             school: 院校名称
@@ -261,32 +285,28 @@ class GaokaoQuantEngine:
             years: 年份列表（可选，默认使用最近4年）
 
         Returns:
-            历史数据 DataFrame（包含min_rank和quota字段）
+            一组一年一行，保留 raw_rows、来源和拒绝原因；不聚合代理位次。
         """
-        # 如果没有指定years，使用最近4年
+        # Forecast target must come from the caller, never from max(data)+1.
+        if target_year is None:
+            raise HistoryAdmissionError('missing_target_year')
         if years is None:
-            years = self.get_historical_years(num_years=4)
-
-        # 使用缓存方法（将list转为tuple）
-        years_tuple = tuple(years)
-        return self._get_major_group_history_cached(school, major_group, years_tuple)
-
-    @lru_cache(maxsize=1000)
-    def _get_major_group_history_cached(
-        self,
-        school: str,
-        major_group: str,
-        years_tuple: Tuple[int, ...]
-    ) -> pd.DataFrame:
-        """
-        内部缓存方法：获取某院校专业组的历史数据
-
-        修复P2-3: 添加LRU缓存避免重复查询（game_agent.py调用200次）
-        """
-        query = (self.df['school'] == school) & (self.df['major_group'] == major_group)
-        query &= self.df['year'].isin(years_tuple)
-
-        return self.df[query].sort_values('year')
+            years = self.get_historical_years(num_years=4, target_year=target_year)
+        rows = self.raw_df
+        requested = normalize_history_rows(pd.DataFrame([{
+            'province': province, 'subject_group': subject_group, 'school_code': school_code,
+            'major_group': major_group,
+        }])).iloc[0]
+        query = history_key_matches(rows, 'school', school) & history_key_matches(rows, 'major_group', requested['major_group'])
+        numeric_year = pd.to_numeric(rows['year'], errors='coerce')
+        valid_year = numeric_year.notna() & np.isfinite(numeric_year) & (numeric_year > 0) & (numeric_year % 1 == 0)
+        conflicting_year = rows['_normalization_issues'].map(lambda issues: 'conflicting_alias:year' in issues)
+        query &= numeric_year.isin(years) | ~valid_year | conflicting_year
+        for column in ('province', 'subject_group', 'school_code'):
+            if requested[column] is not None:
+                # Unknown source identity stays present and is rejected by admission.
+                query &= history_key_matches(rows, column, requested[column], keep_missing=True)
+        return build_group_year_history(rows[query], target_year=target_year, as_of=as_of)
 
     def _calculate_adaptive_range(
         self,
@@ -412,7 +432,9 @@ class GaokaoQuantEngine:
         self,
         user_rank: int,
         subject_group: str,
-        target_count: int = 100
+        target_count: int = 100,
+        *,
+        target_year: Optional[int] = None,
     ) -> pd.DataFrame:
         """
         按专业组搜索符合用户位次范围的院校（基于历史数据预测）
@@ -432,7 +454,7 @@ class GaokaoQuantEngine:
         """
         # 动态获取历史年份（让系统根据可用数据自动判断）
         # 例如：如果有2021-2025数据，自动使用2022-2025预测2026
-        historical_years = self.get_historical_years(num_years=4)
+        historical_years = self.get_historical_years(num_years=4, target_year=target_year)
         df_historical = self.df[self.df['year'].isin(historical_years)].copy()
 
         # 筛选选科要求

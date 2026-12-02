@@ -67,6 +67,14 @@ class UserProfile(BaseModel):
     mbti_type: Optional[str] = Field(None, description="学生自报 MBTI 类型，仅用于沟通与自我描述")
     mbti_source: Optional[str] = None
     career_values: List[str] = Field(default_factory=list)
+    career_target_roles: List[str] = Field(
+        default_factory=list,
+        description="Explicit future role or occupation targets used for counselor review.",
+    )
+    career_required_pathways: List[str] = Field(
+        default_factory=list,
+        description="Required study-to-career pathways such as employment or graduate_school.",
+    )
 
     # 风险定价
     risk_tolerance: RiskTolerance = RiskTolerance.BALANCED
@@ -141,6 +149,8 @@ class UserProfile(BaseModel):
             "preference_assumptions",
             "riasec_top_codes",
             "career_values",
+            "career_target_roles",
+            "career_required_pathways",
         ):
             if data.get(key) is None:
                 data[key] = []

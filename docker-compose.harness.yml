@@ -1,0 +1,122 @@
+services:
+  legacy:
+    build:
+      context: .
+      dockerfile: deploy/harness/Dockerfile.backend
+      args:
+        INSTALL_LEGACY_DEPS: "1"
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      PYTHONPATH: /app/backend/src
+      ENVIRONMENT: production
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      OPENAI_API_BASE: ${OPENAI_API_BASE:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen-plus}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      ENABLE_LLM_ADVISORS: ${ENABLE_LLM_ADVISORS:-0}
+      ENABLE_LLM_CRITIC: ${ENABLE_LLM_CRITIC:-0}
+      PATHFINDER_HARNESS_CONTROL_PLANE: ${PATHFINDER_HARNESS_CONTROL_PLANE:-1}
+      PATHFINDER_HARNESS_API_URL: ${PATHFINDER_HARNESS_API_URL:-http://api:8001}
+    volumes:
+      - ./backend/logs:/app/backend/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/status', timeout=5).read()"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/harness/Dockerfile.backend
+      args:
+        INSTALL_LEGACY_DEPS: ${PATHFINDER_HARNESS_INSTALL_LEGACY_DEPS:-1}
+    command: ["uvicorn", "pathfinder_harness.api:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      PYTHONPATH: /app/backend/src
+      PATHFINDER_HARNESS_DB: /data/harness.db
+      PATHFINDER_HARNESS_MODEL_PROVIDER: ${PATHFINDER_HARNESS_MODEL_PROVIDER:-none}
+      PATHFINDER_HARNESS_EVIDENCE_FLOW: ${PATHFINDER_HARNESS_EVIDENCE_FLOW:-none}
+      PATHFINDER_HARNESS_RECOMMENDATION_FLOW: ${PATHFINDER_HARNESS_RECOMMENDATION_FLOW:-legacy}
+      LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}
+      EVIDENCE_AUTOPILOT_REVIEWED_LEDGER: /data/reviewed_evidence.jsonl
+      EVIDENCE_AUTOPILOT_ATTACHMENT_DIR: /data/evidence_attachments
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      OPENAI_API_BASE: ${OPENAI_API_BASE:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen-plus}
+    volumes:
+      - harness-data:/data
+    ports:
+      - "${HARNESS_API_PORT:-8001}:8001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; [urllib.request.urlopen(url, timeout=2) for url in ('http://127.0.0.1:8001/healthz', 'http://127.0.0.1:8001/readyz')]"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/harness/Dockerfile.backend
+      args:
+        INSTALL_LEGACY_DEPS: ${PATHFINDER_HARNESS_INSTALL_LEGACY_DEPS:-1}
+    command: ["python", "-m", "pathfinder_harness.worker", "--db", "/data/harness.db", "--poll-interval", "1"]
+    environment:
+      PYTHONPATH: /app/backend/src
+      PATHFINDER_HARNESS_DB: /data/harness.db
+      PATHFINDER_HARNESS_MODEL_PROVIDER: ${PATHFINDER_HARNESS_MODEL_PROVIDER:-none}
+      PATHFINDER_HARNESS_EVIDENCE_FLOW: ${PATHFINDER_HARNESS_EVIDENCE_FLOW:-none}
+      PATHFINDER_HARNESS_RECOMMENDATION_FLOW: ${PATHFINDER_HARNESS_RECOMMENDATION_FLOW:-legacy}
+      LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}
+      EVIDENCE_AUTOPILOT_REVIEWED_LEDGER: /data/reviewed_evidence.jsonl
+      EVIDENCE_AUTOPILOT_ATTACHMENT_DIR: /data/evidence_attachments
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      OPENAI_API_BASE: ${OPENAI_API_BASE:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen-plus}
+    volumes:
+      - harness-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/harness/Dockerfile.frontend
+      args:
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+    depends_on:
+      api:
+        condition: service_healthy
+      legacy:
+        condition: service_healthy
+    ports:
+      - "${HARNESS_FRONTEND_PORT:-5173}:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 5
+
+volumes:
+  harness-data:

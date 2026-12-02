@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 from scipy.stats import norm
 from typing import Dict, Optional
+from engines.group_year_history import require_forecast_history
 
 
 def get_adaptive_penalty_factor(quota: int) -> float:
@@ -44,7 +45,10 @@ def get_adaptive_penalty_factor(quota: int) -> float:
 def calculate_admission_probability(
     user_rank: int,
     hist_data: pd.DataFrame,
-    penalty_factor: Optional[float] = None
+    penalty_factor: Optional[float] = None,
+    *,
+    target_year: Optional[int] = None,
+    as_of: Optional[str] = None,
 ) -> Dict:
     """
     计算录取概率（核心算法 - 增强版）
@@ -68,8 +72,7 @@ def calculate_admission_probability(
             'penalty_factor_used': 1.2  # 新增：记录实际使用的惩罚系数
         }
     """
-    if hist_data.empty:
-        return None
+    hist_data = require_forecast_history(hist_data, target_year=target_year, as_of=as_of)
 
     # 1. 计算基准位次（3年加权平均，越近的年份权重越高）
     weights = [0.2, 0.3, 0.5]  # 最多3年数据
@@ -132,6 +135,7 @@ def calculate_admission_probability(
     z_score = (base_rank - user_rank) / raw_std if raw_std > 0 else 0
 
     return {
+        'history_admission': hist_data.attrs['history_admission'],
         'prob': float(np.clip(prob, 0, 1)),  # 确保在[0,1]范围内
         'min_rank_pred': int(base_rank),
         'ci_lower': max(1, ci_lower),  # 位次最小为1

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from langchain_core.messages import AIMessage
+from engines.quantitative_boundary import quantitative_rejection_update
 
 from models.report import ReportDraft
 from models.state import SupervisorState
@@ -358,6 +359,10 @@ def _build_research_only_report(research_report: str, inbound_messages) -> Repor
 
 def report_agent_node(state: SupervisorState) -> dict:
     """Generate a structured report from the game matrix and optional research context."""
+    if state.get("quantitative_blocker"):
+        return quantitative_rejection_update(
+            state["quantitative_blocker"], current_agent="report_agent",
+        )
     print("[Report Agent] generating recommendation report...")
 
     inbound_messages = get_messages_for_stage(

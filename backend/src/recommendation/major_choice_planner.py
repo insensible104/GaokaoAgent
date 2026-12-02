@@ -41,6 +41,7 @@ def build_major_options_from_records(records: list[dict], fallback_majors: list[
                 remarks=record.get("remarks"),
                 historical_min_scores=record.get("historical_min_scores") or {},
                 historical_min_ranks=record.get("historical_min_ranks") or {},
+                career_path_evidence_refs=list(record.get("career_path_evidence_refs") or []),
             )
         )
 
@@ -89,6 +90,7 @@ def build_volunteer_choice(row, choice_index: int) -> VolunteerChoice:
         school_name=row.school_name,
         major_group_code=str(row.major_group_code),
         major_choices=suggested_choices,
+        available_major_count=(row.major_count or len(row.major_options or suggested_choices)),
         obey_adjustment=row.obey_adjustment,
         adjustment_advice=row.adjustment_advice,
         group_admission_prob=row.admission_prob,

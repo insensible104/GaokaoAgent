@@ -6,6 +6,11 @@ frontend/coverage/
 .DS_Store
 *.local
 
+# Local source-study clones (track the manifest, not nested repositories)
+external/agent-study/*
+!external/agent-study/
+!external/agent-study/README.md
+
 # Logs
 logs
 *.log
@@ -64,6 +69,8 @@ Thumbs.db
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
+frontend/test-results/
+frontend/playwright-report/
 *.py[cod]
 *$py.class
 uv.lock

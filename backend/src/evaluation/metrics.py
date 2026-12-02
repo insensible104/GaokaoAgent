@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Iterable, List, Mapping, Optional, Sequence
 
 from models.game_matrix import MajorOption, VolunteerChoice, VolunteerPlan
 
@@ -76,18 +76,54 @@ def _contains_keyword(name: Optional[str], keywords: Sequence[str]) -> bool:
     return any(keyword and keyword in name for keyword in keywords)
 
 
+def major_assignment_status(row: Mapping[str, Any]) -> str:
+    """Read v2 status; legacy booleans alone cannot establish a resolved major."""
+    admitted = bool(row.get("group_admitted", row.get("success", False)))
+    if not admitted:
+        return "not_admitted"
+    explicit = row.get("major_assignment_status")
+    if explicit in {"resolved", "unresolved"}:
+        return str(explicit)
+    return "resolved" if _norm(row.get("assigned_major_name")) or _norm_code(row.get("assigned_major_code")) else "unresolved"
+
+
+def assignment_observability(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Expose the denominator shared by all assignment-dependent metrics.
+
+    Conditional rates on observed assignments are descriptive only when any
+    admitted assignments are unresolved. Legacy score/audit consumers must
+    honor this metadata before comparing or promoting a result.
+    """
+    statuses = [major_assignment_status(row) for row in rows]
+    resolved = [row for row, status in zip(rows, statuses) if status == "resolved"]
+    unknown = statuses.count("unresolved")
+    return {
+        "group_admitted_count": len(resolved) + unknown,
+        "major_assignment_resolved_count": len(resolved),
+        "major_assignment_unknown_count": unknown,
+        "tail_assignment_count": sum(row.get("tail_assignment_hit") is True for row in resolved),
+        "tail_assignment_denominator": len(resolved),
+        "major_assignment_metrics_comparable": bool(resolved) and unknown == 0,
+        "major_assignment_metrics_status": "incomplete_assignments" if unknown else "complete" if resolved else "no_resolved_assignments",
+        "assignment_metric_denominator": "resolved_admitted",
+        "assignment_metric_version": "resolved-assignment-v2",
+        "assignment_outcome_basis": "cutoff_replay_proxy",
+        "legacy_assignment_consumers_require_migration": True,
+    }
+
+
 def _resolve_assigned_major(
     *,
     user_rank: int,
     choice: VolunteerChoice,
     outcome: ActualMajorGroupOutcome,
 ) -> tuple[Optional[str], Optional[str], Optional[int], bool]:
-    """Resolve actual in-group assignment from 2025 major cutoffs.
+    """Resolve an in-group assignment proxy from 2025 major cutoffs.
 
     The first pass follows the user's ordered six majors. If none of those
     majors is reachable and adjustment is accepted, the fallback is the
     reachable major with the largest cutoff rank, which approximates the
-    coldest admitted tail major.
+    coldest admitted tail major. This is not a verified individual assignment.
     """
     if not outcome.major_min_ranks:
         return None, None, None, False
@@ -167,6 +203,9 @@ def evaluate_volunteer_plan(
                     school_name=choice.school_name,
                     major_group_code=choice.major_group_code,
                     group_admitted=False,
+                    major_assignment_status="not_admitted",
+                    assignment_metric_version="resolved-assignment-v2",
+                    tail_assignment_hit=False,
                     failure_reason="missing_actual_outcome",
                 )
             )
@@ -187,7 +226,11 @@ def evaluate_volunteer_plan(
         utility = _major_utility(assigned_major, assigned_major_code, choice.major_choices)
         preferred_hit = _contains_keyword(assigned_major, preferred_majors)
         blacklist_hit = _contains_keyword(assigned_major, blacklist_majors)
-        tail_hit = bool(group_admitted and (not selected_hit or utility <= low_utility_threshold or blacklist_hit))
+        assignment_status = "resolved" if assigned_major else "unresolved" if group_admitted else "not_admitted"
+        tail_hit = (
+            None if assignment_status == "unresolved"
+            else bool(group_admitted and (not selected_hit or utility <= low_utility_threshold or blacklist_hit))
+        )
 
         outcome = ChoiceBacktestOutcome(
             choice_index=choice.choice_index,
@@ -203,8 +246,10 @@ def evaluate_volunteer_plan(
             selected_major_hit=selected_hit,
             preferred_major_hit=preferred_hit,
             blacklist_hit=blacklist_hit,
+            major_assignment_status=assignment_status,
+            assignment_metric_version="resolved-assignment-v2",
             tail_assignment_hit=tail_hit,
-            failure_reason="" if group_admitted else "rank_below_actual_group_cutoff",
+            failure_reason="major_assignment_unresolved" if assignment_status == "unresolved" else "" if group_admitted else "rank_below_actual_group_cutoff",
         )
         if group_admitted and first_hit is None:
             outcome.is_first_hit = True
@@ -214,6 +259,7 @@ def evaluate_volunteer_plan(
     success = first_hit is not None
     sliding = not success
     wasted_score_risk = bool(success and first_hit and (first_hit.group_rank_margin or 0) >= wasted_margin_threshold)
+    assignment_status = first_hit.major_assignment_status if first_hit else "not_admitted"
     metrics = {
         "success": 1.0 if success else 0.0,
         "sliding": 1.0 if sliding else 0.0,
@@ -223,7 +269,9 @@ def evaluate_volunteer_plan(
         "selected_major_hit": 1.0 if first_hit and first_hit.selected_major_hit else 0.0,
         "preferred_major_hit": 1.0 if first_hit and first_hit.preferred_major_hit else 0.0,
         "blacklist_hit": 1.0 if first_hit and first_hit.blacklist_hit else 0.0,
-        "tail_assignment_hit": 1.0 if first_hit and first_hit.tail_assignment_hit else 0.0,
+        "tail_assignment_hit": None if assignment_status == "unresolved" else float(bool(first_hit and first_hit.tail_assignment_hit)),
+        "major_assignment_resolved": float(assignment_status == "resolved"),
+        "major_assignment_unknown": float(assignment_status == "unresolved"),
         "wasted_score_risk": 1.0 if wasted_score_risk else 0.0,
     }
 
@@ -241,34 +289,27 @@ def evaluate_volunteer_plan(
         selected_major_hit=bool(first_hit and first_hit.selected_major_hit),
         preferred_major_hit=bool(first_hit and first_hit.preferred_major_hit),
         blacklist_hit=bool(first_hit and first_hit.blacklist_hit),
-        tail_assignment_hit=bool(first_hit and first_hit.tail_assignment_hit),
+        major_assignment_status=assignment_status,
+        assignment_metric_version="resolved-assignment-v2",
+        tail_assignment_hit=first_hit.tail_assignment_hit if first_hit else False,
         wasted_score_risk=wasted_score_risk,
         sliding=sliding,
-        failure_reason="" if success else "all_choices_failed_actual_2025_cutoff",
+        failure_reason="major_assignment_unresolved" if assignment_status == "unresolved" else "" if success else "all_choices_failed_actual_2025_cutoff",
         choice_outcomes=choice_outcomes,
         metrics=metrics,
     )
 
 
 def aggregate_backtest_results(results: Sequence[PlanBacktestResult]) -> BacktestAggregateMetrics:
-    """Aggregate plan-level 2025 backtest results."""
-    if not results:
-        return BacktestAggregateMetrics(
-            case_count=0,
-            success_rate=0.0,
-            sliding_rate=0.0,
-            selected_major_hit_rate=0.0,
-            preferred_major_hit_rate=0.0,
-            blacklist_hit_rate=0.0,
-            tail_assignment_rate=0.0,
-            wasted_score_rate=0.0,
-            average_first_hit_index=0.0,
-            average_first_hit_margin=0.0,
-            average_assigned_major_utility=0.0,
-        )
+    """Keep group metrics on all cases and major metrics on resolved admissions.
 
+    Assignment rate denominators changed in v2. None means no resolved labels,
+    not zero risk; counts and comparability metadata travel with every summary.
+    """
     count = len(results)
     success_results = [result for result in results if result.success]
+    rows = [result.model_dump() for result in results]
+    resolved = [result for result, row in zip(results, rows) if major_assignment_status(row) == "resolved"]
 
     def mean(values: Sequence[float]) -> float:
         return sum(values) / len(values) if values else 0.0
@@ -277,12 +318,13 @@ def aggregate_backtest_results(results: Sequence[PlanBacktestResult]) -> Backtes
         case_count=count,
         success_rate=mean([1.0 if result.success else 0.0 for result in results]),
         sliding_rate=mean([1.0 if result.sliding else 0.0 for result in results]),
-        selected_major_hit_rate=mean([1.0 if result.selected_major_hit else 0.0 for result in results]),
-        preferred_major_hit_rate=mean([1.0 if result.preferred_major_hit else 0.0 for result in results]),
-        blacklist_hit_rate=mean([1.0 if result.blacklist_hit else 0.0 for result in results]),
-        tail_assignment_rate=mean([1.0 if result.tail_assignment_hit else 0.0 for result in results]),
+        selected_major_hit_rate=mean([float(result.selected_major_hit) for result in resolved]) if resolved else None,
+        preferred_major_hit_rate=mean([float(result.preferred_major_hit) for result in resolved]) if resolved else None,
+        blacklist_hit_rate=mean([float(result.blacklist_hit) for result in resolved]) if resolved else None,
+        tail_assignment_rate=mean([float(bool(result.tail_assignment_hit)) for result in resolved]) if resolved else None,
         wasted_score_rate=mean([1.0 if result.wasted_score_risk else 0.0 for result in results]),
         average_first_hit_index=mean([float(result.first_hit_index or 0) for result in success_results]),
         average_first_hit_margin=mean([float(result.first_hit_margin or 0) for result in success_results]),
-        average_assigned_major_utility=mean([result.assigned_major_utility for result in success_results]),
+        average_assigned_major_utility=mean([result.assigned_major_utility for result in resolved]) if resolved else None,
+        **assignment_observability(rows),
     )

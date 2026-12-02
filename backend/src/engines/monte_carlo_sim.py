@@ -14,6 +14,7 @@ import pandas as pd
 from typing import Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field
 from scipy.stats import norm, skewnorm
+from engines.group_year_history import require_forecast_history
 
 
 class MonteCarloResult(BaseModel):
@@ -44,6 +45,7 @@ class MonteCarloResult(BaseModel):
     # 模拟元数据
     n_simulations: int = Field(description="模拟次数")
     sample_size: int = Field(description="样本大小（招生人数）")
+    history_admission: Dict = Field(default_factory=dict, description="年度输入准入、来源摘要与未验证校准状态")
 
     # 可视化数据（可选）
     histogram_data: Optional[Dict] = Field(
@@ -59,7 +61,10 @@ def monte_carlo_admission_probability(
     quota_change_rate: float = 0.0,
     sentiment_modifier: float = 0.0,
     penalty_factor: float = 2.0,
-    random_seed: Optional[int] = None
+    random_seed: Optional[int] = None,
+    *,
+    target_year: Optional[int] = None,
+    as_of: Optional[str] = None,
 ) -> MonteCarloResult:
     """
     蒙特卡洛法计算录取概率
@@ -76,8 +81,7 @@ def monte_carlo_admission_probability(
     Returns:
         MonteCarloResult 对象
     """
-    if hist_data.empty:
-        raise ValueError("历史数据为空，无法进行蒙特卡洛模拟")
+    hist_data = require_forecast_history(hist_data, target_year=target_year, as_of=as_of)
 
     # 设置随机种子
     if random_seed is not None:
@@ -162,6 +166,7 @@ def monte_carlo_admission_probability(
     }
 
     return MonteCarloResult(
+        history_admission=hist_data.attrs['history_admission'],
         admission_prob=admission_prob,
         min_rank_pred=min_rank_pred,
         min_rank_mean=min_rank_mean,
@@ -187,7 +192,10 @@ def monte_carlo_with_skewed_distribution(
     sentiment_modifier: float = 0.0,
     penalty_factor: float = 2.0,
     skewness_param: float = 0.0,
-    random_seed: Optional[int] = None
+    random_seed: Optional[int] = None,
+    *,
+    target_year: Optional[int] = None,
+    as_of: Optional[str] = None,
 ) -> MonteCarloResult:
     """
     蒙特卡洛法计算录取概率（支持偏态分布）
@@ -211,8 +219,7 @@ def monte_carlo_with_skewed_distribution(
     Returns:
         MonteCarloResult 对象
     """
-    if hist_data.empty:
-        raise ValueError("历史数据为空")
+    hist_data = require_forecast_history(hist_data, target_year=target_year, as_of=as_of)
 
     if random_seed is not None:
         np.random.seed(random_seed)
@@ -271,6 +278,7 @@ def monte_carlo_with_skewed_distribution(
     }
 
     return MonteCarloResult(
+        history_admission=hist_data.attrs['history_admission'],
         admission_prob=admission_prob,
         min_rank_pred=min_rank_pred,
         min_rank_mean=min_rank_mean,
@@ -279,6 +287,8 @@ def monte_carlo_with_skewed_distribution(
         ci_90_lower=max(1, ci_90_lower),
         ci_90_upper=ci_90_upper,
         volatility_std=volatility_std,
+        raw_std=float(std),
+        z_score=float((base_rank - user_rank) / std if std > 0 else 0),
         skewness=skewness,
         n_simulations=n_simulations,
         sample_size=int(N),

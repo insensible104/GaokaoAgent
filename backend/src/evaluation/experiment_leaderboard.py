@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Sequence
+from evaluation.quant_lab import assignment_metrics_blocked, assignment_comparison_blocked
 
 
 PROTOCOL_VERSION = "gaokao-quant-lab-leaderboard-v1"
@@ -34,7 +35,7 @@ def _list_winners(manifest: dict[str, Any]) -> list[str]:
 
 
 def _composite_score(row: dict[str, Any]) -> float | None:
-    if row.get("success_rate") is None:
+    if row.get("assignment_metrics_blocked") or row.get("success_rate") is None:
         return None
     score = 0.0
     score += float(row.get("success_rate") or 0.0) * 100.0
@@ -54,6 +55,8 @@ def _composite_score(row: dict[str, Any]) -> float | None:
 
 
 def _recommendation(row: dict[str, Any]) -> str:
+    if row.get("assignment_metrics_blocked"):
+        return "incomplete_assignment_labels"
     if int(row.get("blocker_count") or 0) > 0:
         return "hold_slice_or_delivery_blockers"
     if float(row.get("failure_case_rate") or 0.0) >= 0.25:
@@ -67,11 +70,19 @@ def _recommendation(row: dict[str, Any]) -> str:
 
 def _manifest_row(manifest: dict[str, Any]) -> dict[str, Any]:
     digest = manifest.get("metric_digest") or {}
+    backtest = digest.get("backtest") or {}
     row = {
         "experiment_id": str(manifest.get("experiment_id") or ""),
         "created_at": manifest.get("created_at"),
         "promotion_status": _nested(manifest, "promotion_gate", "status"),
         "winner_variants": _list_winners(manifest),
+        "assignment_metric_version": backtest.get("assignment_metric_version"),
+        "assignment_metric_denominator": backtest.get("assignment_metric_denominator"),
+        "assignment_outcome_basis": backtest.get("assignment_outcome_basis"),
+        "major_assignment_metrics_comparable": backtest.get("major_assignment_metrics_comparable"),
+        "major_assignment_resolved_count": backtest.get("major_assignment_resolved_count"),
+        "major_assignment_unknown_count": backtest.get("major_assignment_unknown_count"),
+        "assignment_metrics_blocked": assignment_metrics_blocked(backtest) or assignment_metrics_blocked(digest.get("calibration")) or manifest.get("assignment_evaluation_status") == "incomplete_assignment_metrics",
         "success_rate": _float(digest, "backtest", "success_rate"),
         "sliding_rate": _float(digest, "backtest", "sliding_rate"),
         "preferred_major_hit_rate": _float(digest, "backtest", "preferred_major_hit_rate"),
@@ -104,6 +115,9 @@ def _manifest_row(manifest: dict[str, Any]) -> dict[str, Any]:
             default=0.0,
         ),
     }
+    if row["assignment_metrics_blocked"]:
+        row["winner_variants"] = []
+        row["promotion_status"] = "not_evaluable"
     row["composite_score"] = _composite_score(row)
     row["recommendation"] = _recommendation(row)
     return row
@@ -134,6 +148,7 @@ def _attach_baseline_deltas(rows: list[dict[str, Any]], baseline_experiment_id: 
             row[f"{field}_delta_vs_baseline"] = (
                 round(float(value) - float(base_value), 6)
                 if value is not None and base_value is not None
+                and not (field in {"composite_score", "blacklist_hit_rate", "tail_assignment_rate", "preferred_major_hit_rate", "average_assigned_major_utility"} and assignment_comparison_blocked(row, baseline))
                 else None
             )
 
@@ -145,6 +160,13 @@ def build_quant_lab_leaderboard(
 ) -> dict[str, Any]:
     """Rank QuantLab manifests for research triage."""
     rows = [_manifest_row(dict(manifest)) for manifest in manifests]
+    versions = {row.get("assignment_metric_version") for row in rows}
+    mixed_assignment_protocols = "resolved-assignment-v2" in versions and len(versions) > 1
+    if mixed_assignment_protocols:
+        for row in rows:
+            row["composite_score"] = None
+            if not row.get("assignment_metrics_blocked"):
+                row["recommendation"] = "incompatible_assignment_metric_versions"
     rows = sorted(
         rows,
         key=lambda row: (
@@ -155,17 +177,26 @@ def build_quant_lab_leaderboard(
         reverse=True,
     )
     _attach_baseline_deltas(rows, baseline_experiment_id)
-    for index, row in enumerate(rows, start=1):
-        row["rank"] = index
+    rank = 0
+    for row in rows:
+        if row.get("assignment_metrics_blocked") or mixed_assignment_protocols:
+            row["rank"] = None
+        else:
+            rank += 1
+            row["rank"] = rank
+    eligible_rows = [row for row in rows if row["rank"] is not None]
     return {
         "protocol_version": PROTOCOL_VERSION,
         "experiment_count": len(rows),
         "baseline_experiment_id": rows[0].get("baseline_experiment_id") if rows else None,
-        "best_experiment_id": rows[0].get("experiment_id") if rows else None,
+        "best_experiment_id": eligible_rows[0].get("experiment_id") if eligible_rows else None,
+        "ranking_status": "incompatible_assignment_metric_versions" if mixed_assignment_protocols else "ranked" if eligible_rows else "not_evaluable",
         "rows": rows,
         "notes": [
             "Composite score is a triage heuristic, not proof of production superiority.",
             "A candidate still needs replay-queue validation and slice/delivery guardrails before runtime adoption.",
+            "Incomplete v2 assignment labels are unranked; their missing rates are not zero risk.",
+            "Legacy all-case and v2 resolved-admission denominators cannot share a ranking.",
         ],
     }
 
@@ -185,12 +216,14 @@ def build_markdown_quant_lab_leaderboard(result: dict[str, Any]) -> str:
     for row in result.get("rows", []) or []:
         score = row.get("composite_score")
         score_text = f"{float(score):.3f}" if score is not None else ""
+        preferred = row.get("preferred_major_hit_rate")
+        preferred_text = "N/A" if preferred is None else f"{float(preferred):.1%}"
         lines.append(
             f"| {row.get('rank', '')} | `{row.get('experiment_id', '')}` | "
             f"{score_text} | "
             f"{float(row.get('success_rate') or 0.0):.1%} | "
             f"{float(row.get('sliding_rate') or 0.0):.1%} | "
-            f"{float(row.get('preferred_major_hit_rate') or 0.0):.1%} | "
+            f"{preferred_text} | "
             f"{float(row.get('failure_case_rate') or 0.0):.1%} | "
             f"{float(row.get('benchmark_coverage_score') or 0.0):.1%} | "
             f"{int(row.get('replay_queue_count') or 0)} | "

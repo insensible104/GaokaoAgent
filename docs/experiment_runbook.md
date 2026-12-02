@@ -50,6 +50,148 @@ Run selected checks:
 backend\.venv\Scripts\python.exe backend\scripts\gaokao_agent.py smoke --tests test_tradeoff_policy_smoke.py test_backtest_2025_smoke.py --fail-fast
 ```
 
+## Group-year history admission check
+
+The shared boundary in `backend/src/engines/group_year_history.py` runs before
+the main Monte Carlo, skewed Monte Carlo, and analytic fallback calculations.
+`get_major_group_history` now requires `target_year` and returns one annual
+evidence bucket per `province + subject_group + school_code + major_group + year`.
+Missing-identity buckets are diagnostics, not admitted temporal observations.
+The loader retains original CSV fields, source path, logical CSV record number,
+and file SHA-256; `raw_rows` retains the contributing records. Equal-year major
+rows do not become additional historical years. Row order does not set weights.
+
+Admission is conservative and requires all of the following:
+
+- A complete identity and an integer `year < target_year`. Missing history stays
+  empty; an explicit year list cannot relax the cutoff. Mixed aliases are filled
+  per row; contradictory identity/year aliases are rejected.
+- Explicit `rank_kind=official_group_cutoff`, one consistent positive integer
+  `official_cutoff_rank`, and `rank_source`. Legacy `min_rank` and
+  `最低分平均排位` remain major-level proxies. No proxy aggregation is defined.
+- One consistent `group_quota` on the official group records. Major quotas are
+  not silently summed or replaced with a fabricated group total.
+- Sourced `lineage_status=same` and `lineage_target_year=target_year` for every
+  historical observation. `lineage_source` must support that mapping. Unknown,
+  recode, split, merge, new, and discontinued mappings are rejected by this
+  minimal implementation; code reuse alone is insufficient.
+- An explicit timezone-bearing `as_of` (API keyword or caller-set
+  `DataFrame.attrs["forecast_as_of"]`) and `available_at <= as_of` on every
+  official record. `available_at` must cover the latest availability of cutoff,
+  group quota, and lineage evidence. The runtime passes `GAOKAO_AS_OF`; it does
+  not invent a timestamp when configuration or source availability is absent.
+
+`history_admission` carries the frozen target/as-of, input hash, source references,
+annual counts, exclusion/rejection reasons, and `calibration_status=not_validated`.
+Both probability paths raise `HistoryAdmissionError` for unadmitted inputs;
+fallback cannot resurrect a rejected proxy. The game agent clears prior matrix
+and report state when no candidates or no admitted histories remain.
+
+Focused checks and the reproducible real-data diagnostic:
+
+```powershell
+$env:PYTHONPATH='backend/src'
+backend\.venv\Scripts\python.exe -m pytest backend/tests/group_year_history_test.py backend/src/test_prediction_data_boundary_smoke.py backend/src/test_game_agent_probability_calibration_smoke.py -q
+backend\.venv\Scripts\python.exe backend/scripts/diagnose_group_year_history.py --output backend/logs/group_year_history_diagnostic.json
+```
+
+The local 2024 physics CSV has 51 valid major-rank rows for Changsha University
+of Science and Technology, school `10536`, group `205`, all in 2024. They now form
+one diagnostic bucket with 51 preserved source records and **zero admitted
+official observations**: province, official cutoff, group quota, lineage, and
+availability evidence are missing. Both main MC and fallback refuse it. For a
+2022 target, the old insufficient-history branch returned 2021–2024; it now
+returns only 2021. Runtime versions and replay of the removed row-order-sensitive
+tail-three formula are recorded in the diagnostic JSON.
+
+Verification on 2026-10-05: the focused command above reported **48 passed,
+1 warning in 3.73s**; raw output is in
+`backend/logs/group_year_history_focused_tests.txt`. The warning is the existing
+Pydantic `UserProfile.Config` deprecation. An independent read-only review ran
+the 44 boundary tests (**44 passed, 1 warning in 3.45s**) and confirmed the alias,
+stale-result, and availability counterexamples were closed within this scope.
+
+This is input-integrity verification, not a forecast experiment or promotion.
+The existing candidate-search summary remains a legacy proxy; official-data
+ingestion and source verification still need a reviewed adapter. Numeric-only
+legacy callers now fail admission. The legacy RL data generator still has an
+independent sigmoid fallback and is not certified by these history checks.
+The outer graph's quantitative-rejection propagation was repaired separately
+below; that change does not expand the scope of the original 48 tests.
+No rolling-origin efficacy, calibration, safe portfolio, or family-delivery
+claim follows from these checks.
+
+## Quantitative rejection through report and API
+
+`quantitative_blocker` is a persistent rejection marker in `SupervisorState`.
+The game agent sets it when quantitative candidate generation cannot complete;
+report and critic clear old report/matrix/approval artifacts and preserve it.
+Routing ends before learned or LLM overrides. Research text remains available
+as source-checking material but cannot become a successful recommendation.
+Only a new successful quantitative calculation clears the marker.
+
+Both `/api/analyze` implementations preserve the rejection: the direct graph
+returns `success=false`, and the control-plane route passes it through
+`LegacyRecommendationFlow`, the worker's blocked projection and the HTTP bridge.
+The bridge also refuses an older worker's `completed` projection carrying the
+marker. The adapter's invocation-completed status is not redefined as domain
+success. Raw legacy responses remain provenance; projected artifacts are cleared.
+Offline orchestration summaries cannot label these episodes approved/successful
+or reward an old slate, and persisted traces retain the blocker.
+
+This fixes a reproduced report/status failure, not forecasting accuracy or
+family-delivery authorization. Tests use controlled state, mocked HTTP transport,
+a real small LangGraph state transport, and a temporary SQLite worker. They do
+not invoke a provider or establish production recovery safety.
+
+Reinjected state retains the marker in both legacy adapter/runner whitelists.
+Missing profile/rank, engine initialization failure, no historical candidates,
+unadmitted history, and a fully filtered/failed candidate pool all invalidate
+old results. Successful nonempty recomputation clears the marker and requires
+new approval. Focused combined verification on 2026-10-05:
+**154 passed, 1 warning in 14.93s**, recorded in
+`backend/logs/quantitative_rejection_focused_tests.txt`. This suite includes
+`quantitative_rejection_boundary_test.py`, `group_year_history_test.py`, the
+legacy adapter/runner/flow/route, control-plane and worker tests,
+`official_cutoff_manifest_test.py`, and the prediction/probability/report/
+supervisor/API smoke checks. It is not a full repository test run.
+
+## Observable major outcomes in backtest metrics
+
+`resolved-assignment-v2` separates `resolved`, `unresolved`, and `not_admitted`.
+An admitted group with no resolved major has `tail_assignment_hit=null`; it is
+neither a confirmed undesirable major nor a safe major. Major hit/blacklist/tail
+rates and mean utility use only resolved admitted cases, with admitted,
+resolved, unknown, tail counts and the denominator emitted alongside each rate.
+All-unknown rates are null/N/A. The first admitted choice remains the first hit
+even when its major is unresolved; later choices cannot fill that missing label.
+
+The known outcomes still come from cutoff replay, explicitly labelled
+`assignment_outcome_basis=cutoff_replay_proxy`, not observed personal assignment.
+A fixture with 3 admissions, 2 resolved majors and 1 confirmed tail has tail
+rate 1/2 plus 1 unknown, replacing the former incorrect 2/3. This is a metric
+correction, not an improvement in a policy or admission outcome.
+
+Calibration, slice and ablation outputs preserve the metadata. QuantLab,
+leaderboard, improvement audit and claim readiness reject incomplete v2
+assignment comparisons/promotion; mixed v1/v2 denominators are not comparable.
+Failure mining records `unresolved_major` as an evidence issue and skips
+assignment deltas when either side is unknown or versions differ. Independent
+group-admission/sliding facts remain available. Unversioned stored snapshots
+retain their historic meaning and must not be silently renamed v2.
+
+Focused verification on 2026-10-05: **54 passed, 1 warning in 1.36s**;
+raw output: `backend/logs/major_assignment_observability_focused_tests.txt`.
+
+```powershell
+$env:PYTHONPATH='backend/src'
+backend\.venv\Scripts\python.exe -m pytest backend/tests/major_assignment_observability_test.py backend/tests/major_assignment_claim_guard_test.py backend/tests/failure_mining_unknown_major_test.py backend/src/test_backtest_2025_smoke.py backend/src/test_quant_calibration_smoke.py backend/src/test_ablation_2025_smoke.py backend/src/test_quant_lab_smoke.py backend/src/test_experiment_leaderboard_smoke.py backend/src/test_improvement_audit_smoke.py backend/src/test_claim_readiness_smoke.py backend/src/test_failure_mining_smoke.py -q
+```
+
+No historical experiment was rerun and no policy was promoted in this slice.
+Historical figures require their original denominator/version. These tests do
+not resolve missing actual assignment labels or prove safe family delivery.
+
 ## Orchestration Experiments
 
 Roll out supervisor traces:

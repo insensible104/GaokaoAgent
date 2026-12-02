@@ -1,8 +1,96 @@
 ﻿# GaokaoAgent 报告索引
 
+## 当前入口与历史材料的权限
+
+- **[当前状态与审计问题账](docs/current_project_status_overview.md)**：当前问题、修复范围、证据、最小下一步与验收标准（更新于 2026-10-13）。
+- **[AGENTS.md](AGENTS.md)**：唯一稳定产品合同；实验详细程序见 [experiment_runbook.md](docs/experiment_runbook.md)。
+- 下方按日期保留的计划、审计、架构与测试结果是历史证据。其“主计划”“下一步”“完成度”只表示当时判断；与 AGENTS.md 或当前问题账冲突时，不作为执行授权或当前状态。历史文件不删除、不移动，本次仅增加这一入口说明。
+
 > 按时间倒序排列，最新的在最上面
 
 ---
+
+## 2026年8月4日 (260804) 产品界面调研
+
+### 主要成果：从高考规划、申请 Dashboard、Canva 工作台和证据型 AI 提炼用户端信息架构
+
+31. **[2026-08-04-pathfinder-product-ui-research.md](docs/2026-08-04-pathfinder-product-ui-research.md)** **PathFinder 产品界面调研**
+   - **内容**: 对比掌上高考、BigFuture、Common App、Canva、Perplexity 和 Notion AI，并审计当前旧高考表单与 Harness 注入点。
+   - **结论**: 用户端应从“大表单 + 大结果页”转为“我的方案 + 分阶段任务 + 可比较候选 + 就地依据”；Harness 继续隐藏为内部控制平面。
+   - **用途**: 作为下一轮家庭用户端 UI/UX 重构的设计输入，先改信息架构，再做视觉 polish。
+
+---
+
+## 2026年8月3日 (260803) Agent Harness 竞品调研
+
+### 主要成果：扩展高考 Agent 竞品调研并校准自建 Harness 方向
+
+18. **[2026-08-03-qianwen-yuanbao-gaokao-agent-audit.md](docs/research_runs/2026-08-03-qianwen-yuanbao-gaokao-agent-audit.md)** **高考 Agent 竞品与 Harness 调研**
+   - **内容**: 对比千问、夸克、腾讯元宝、百度 AI 志愿、教育部阳光志愿和高考小智；还原输入归一化、权威数据、候选生成、工具召排、反思检查、人工接管和反馈迭代七层流水线。
+   - **结论**: 千问偏垂直领域专家 Agent，腾讯偏搜索基础设施任务 Agent，百度突出专家复核，垂直工具突出实时规则和确定性算法；PathFinder 应建设证据治理驱动的自建 Runtime。
+   - **用途**: 明年自建 Runtime、工具注册、冻结案例评测和模型晋级机制的输入；不把厂商宣传指标或生成报告数量当作录取效果证据。
+
+## 2026年8月3日 (260803) 架构重构与产品交接
+
+### 主要成果：把项目从 LangGraph 中心转成 Case-Centric Agent Harness
+
+19. **[2026-08-03-architecture-refactor-plan.md](docs/2026-08-03-architecture-refactor-plan.md)** **架构现状与重构方案**
+   - **内容**: 盘点 API、SupervisorState、LangGraph、量化推荐、Evidence Autopilot、前端工作台和 RL 研究线，明确当前问题、目标边界和分阶段迁移路径。
+   - **结论**: 重构中心对象应从 `SupervisorState + LangGraph` 转为 `Case + Run + Evidence + Claim + Gate`；采用 strangler migration，不做一次性重写。
+
+20. **[2026-08-03-product-manager-handoff.md](docs/2026-08-03-product-manager-handoff.md)** **产品经理接手手册**
+   - **内容**: 半天上手路径、产品边界、核心名词、Scenario Registry、证据—决策—交付表、30/60/90 天接手节奏。
+   - **用途**: 交给产品经理朋友，先理解案例和证据边界，再推动一个可回放闭环；避免从 Prompt、Agent 数量或新 UI 开始。
+
+21. **[2026-08-03-agent-harness-rebuild-master-plan.md](docs/2026-08-03-agent-harness-rebuild-master-plan.md)** **Agent Harness 重建总规划**
+   - **内容**: 全量盘点现有量化推荐、LangGraph、Multi-Agent、Evidence Autopilot、Opportunity Radar、交付治理、前端、评测和 RL 研究线。
+   - **结论**: 保留 Workflow 作为控制平面、Multi-Agent 作为受限执行平面，围绕 Case/Run/Evidence/Claim/Gate 重建；用 trace、durable execution、tool registry、replay/eval/promotion 和安全边界体现 Agent Harness 的前沿性。
+   - **用途**: 作为新项目 `pathfinder-harness` 的总蓝图；旧仓库冻结为 Legacy + Research Archive，按阶段迁移而不是一次性重写。
+
+22. **[2026-08-03-judgment-core-and-blackbox-rl-plan.md](docs/2026-08-03-judgment-core-and-blackbox-rl-plan.md)** **判断核心与黑盒 RL 轨迹学习方案**
+   - **内容**: 把既有判断准则、量化信号、Multi-Agent 争议和人工审核拆成 hard constraints、soft features、process policy 三类。
+   - **结论**: 黑盒 RL 可以学习调度、工具选择、软权衡和停止/人工介入，但不能越过硬约束、证据门和交付门；采用多目标 reward、版本化 CriteriaSpec、轨迹回放和 promotion gate。
+   - **用途**: 把 `tradeoff_policy.py`、`decision_trace.py`、现有 baselines、SupervisorPolicy 和 trajectory pipeline 接入新 Harness，而不是推倒重来。
+
+23. **[2026-08-03-coding-agent-harness-study.md](docs/2026-08-03-coding-agent-harness-study.md)** **Coding Agent 与 Harness 工程调研**
+   - **内容**: 研究 Agent-Learning-Hub、learn-claude-code 和 12-factor-agents，拆解 Agent Loop、Context、Tool Registry、Permission、Hooks、Pause/Resume、Error Recovery、Task、Multi-Agent、MCP、Replay 和 Eval。
+   - **结论**: Agent-Learning-Hub 提供学习地图，learn-claude-code 提供渐进式机制实现，12-factor-agents 提供生产原则；PathFinder 应自建 Harness Kernel，Workflow 做外层控制，Multi-Agent 做受限执行，不复制 Coding Agent 的自由探索形态。
+   - **用途**: 作为 `pathfinder-harness` 的工程设计输入；首个切片是可重放的 Run/Event/Reducer/Tool/Gate/HumanTask 内核，不是继续增加 Agent 数量。
+
+24. **[2026-08-03-lean-harness-version-roadmap.md](docs/2026-08-03-lean-harness-version-roadmap.md)** **减重版 Agent Harness 版本规划**
+   - **内容**: 将目标架构压缩为 Legacy、v0.1 Kernel、v0.2 Evidence Flow、v0.3 Recommendation、v0.4 Bounded Multi-Agent、v0.5 Replay/Trajectory、v0.6 Product Workspace、v1.0 Stable Harness。
+   - **结论**: 原规划作为目标架构保留，但执行顺序改为先证据工作流、后推荐、再协作和策略学习；MCP、自治团队、Cron、在线 RL 和复杂平台能力后置。
+   - **用途**: 作为明年可落地的版本入口和停止膨胀的范围控制；v0.1-v0.3 先在当前仓库 `pathfinder_harness/` 内迁移，不立即新建第二个仓库。
+
+25. **[2026-08-03-pathfinder-v1-implementation-plan.md](docs/2026-08-03-pathfinder-v1-implementation-plan.md)** **PathFinder Agent Harness 1.0 实施规划**
+   - **内容**: 明确当前项目源自 Google Gemini Fullstack LangGraph Quickstart，盘点魔改后过重的耦合，并给出 v1 产品定义、五层架构、Case/Run/Event/Tool/Gate 契约、Runtime、Flow、Multi-Agent、迁移表、alpha/beta/RC 闸门和验证指标。
+   - **结论**: 现在就按 v1 完整边界实施；alpha/beta/RC 是同一个 v1 项目的构建闸门，不是把 v1 延后。减重对象是旧图和跨层耦合，不是 Harness 的最终能力。
+   - **用途**: 作为接下来实际开发的主计划；第一批工作包是边界契约、Runtime Kernel、Evidence Flow、Recommendation Flow。
+
+26. **[2026-08-03-harness-frontend-backend-choice.md](docs/2026-08-03-harness-frontend-backend-choice.md)** **Harness 1.0 前后端配套选择**
+   - **内容**: 选择 React/TypeScript/Vite + FastAPI/Python，明确 API、Worker、Store、SSE、SQLite/PostgreSQL、OpenAPI 类型生成和 Case/Run/Evidence/Delivery 工作台边界。
+   - **结论**: 不换整套技术栈；保留现有前后端资产，但把后端拆成 API + Worker + Store，让 Harness Runtime 独立于 FastAPI 和前端；LangGraph 仅作为 Legacy Adapter。
+   - **用途**: 作为 v1 Web、API 和运行时并行实施的工程边界，避免做聊天 UI 或重新引入一套微服务平台。
+
+27. **[2026-08-03-multi-agent-development-governance.md](docs/2026-08-03-multi-agent-development-governance.md)** **1.0 多 Agent 开发治理方案**
+   - **内容**: 区分开发 Multi-Agent 与产品 Runtime Multi-Agent，定义 Architect、Runtime、API/Worker、Frontend、Domain、Evaluation、Integration 角色、文件所有权、分支隔离、任务模板和合并顺序。
+   - **结论**: 并行实现，但串行定义契约和集成主链；首轮最多五个 Agent，禁止多人同时修改 Contract、`main.py`、`SupervisorState`、数据库迁移和硬性 Gate。
+   - **用途**: 作为实际启动多 Agent 开发前的协作规则；第一条共同验收链路是 Case -> Run -> Worker -> Event -> SSE -> UI -> HumanTask -> Resume -> Replay。
+
+28. **[2026-08-03-interview-prep-gaokaoagent-pm.md](docs/2026-08-03-interview-prep-gaokaoagent-pm.md)** **GaokaoAgent 简历版面试准备文档**
+   - **内容**: 按简历的用户研究、产品架构、候选生成、冲稳保、Multi-Agent、Harness、轨迹学习、100 例 90% 评测逐条拆解；补充非技术解释、市场分层与竞品定位、用户画像与旅程、产品-技术-指标对应表、技术追问和边界。
+   - **结论**: 面试应把项目讲成“高约束决策推荐 + centralized supervisor + 角色化审查 + 轨迹评测”，不把离线 rubric 通过率包装成真实录取效果，也不把 RL 探索包装成稳定线上训练收益。
+   - **用途**: 交给朋友作为面试主准备文档；已有 `interview_answer_memory_cards.md` 作为更深的追问卡片库。
+
+29. **[2026-08-03-harness-rebuild-handoff.md](docs/2026-08-03-harness-rebuild-handoff.md)** **Harness 重建启动交接**
+   - **内容**: 固化当前仓库边界、权威文档顺序、v1 架构决策、Case/Run/Event 等契约、第一条垂直链路、alpha/beta/RC 闸门、多 Agent 开发规则和新对话启动 Prompt。
+   - **结论**: 准备阶段结束，正式实现从契约冻结和 Harness Kernel 开始；第一条验收链路是 Case -> Run -> Worker -> Event -> SSE -> UI -> HumanTask -> Resume -> Replay。
+   - **用途**: 新对话进入实现阶段时的唯一启动交接，避免重新讨论方向或误把旧 LangGraph 主链当作新 Runtime。
+
+30. **[2026-08-04-gaokaoagent-interview-pocket-guide.md](docs/2026-08-04-gaokaoagent-interview-pocket-guide.md)** **GaokaoAgent 产品经理面试口袋版**
+   - **内容**: 统一 GaokaoAgent、PathFinder 和 Agent Harness 的项目口径，提供说人话的 30 秒/90 秒介绍、用户流程、产品与技术解释、高频追问和面试禁区。
+   - **结论**: 面试只介绍一个项目 GaokaoAgent；PathFinder 是仓库/内部名称，Agent Harness 是产品内部的技术实现和升级方向。
+   - **用途**: 面试前快速阅读和直接练习，不要求先理解完整 Harness 架构。
 
 ## 2026年7月5日 (260705) 项目最终收尾
 

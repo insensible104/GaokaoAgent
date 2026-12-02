@@ -26,6 +26,32 @@ CRITICAL_SLICE_PREFIXES = (
     "regret_sensitive",
     "risk_conservative",
 )
+ASSIGNMENT_VERSION = "resolved-assignment-v2"
+ASSIGNMENT_METADATA = (
+    "assignment_metric_version", "assignment_metric_denominator", "assignment_outcome_basis",
+    "major_assignment_metrics_comparable", "major_assignment_metrics_status",
+    "group_admitted_count", "major_assignment_resolved_count", "major_assignment_unknown_count",
+    "tail_assignment_count", "tail_assignment_denominator", "legacy_assignment_consumers_require_migration",
+)
+
+
+def assignment_metrics_blocked(payload: Mapping[str, Any] | None) -> bool:
+    """Enforce v2 observability without relabeling historical v1 snapshots."""
+    payload = payload or {}
+    return payload.get("assignment_metric_version") == ASSIGNMENT_VERSION and (
+        payload.get("major_assignment_metrics_comparable") is not True
+        or (payload.get("major_assignment_unknown_count") or 0) > 0
+        or payload.get("major_assignment_resolved_count") == 0
+        or payload.get("assignment_metric_denominator") != "resolved_admitted"
+        or payload.get("assignment_outcome_basis") != "cutoff_replay_proxy"
+    )
+
+
+def assignment_comparison_blocked(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
+    versions = {left.get("assignment_metric_version"), right.get("assignment_metric_version")}
+    return assignment_metrics_blocked(left) or assignment_metrics_blocked(right) or (
+        ASSIGNMENT_VERSION in versions and len(versions) != 1
+    )
 
 
 def _sha256(path: Path) -> str | None:
@@ -98,6 +124,7 @@ def _summary_digest(
                 "average_assigned_major_utility",
             )
         }
+        digest["backtest"].update({key: backtest_summary[key] for key in ASSIGNMENT_METADATA if key in backtest_summary})
     if calibration_summary:
         overall = calibration_summary.get("overall") or {}
         digest["calibration"] = {
@@ -111,6 +138,7 @@ def _summary_digest(
                 "wasted_score_rate",
             )
         }
+        digest["calibration"].update({key: overall[key] for key in ASSIGNMENT_METADATA if key in overall})
     if tuning_summary:
         best = tuning_summary.get("best") or {}
         holdout = best.get("holdout") or {}
@@ -202,6 +230,17 @@ def _promotion_gate(ablation_summary: dict[str, Any] | None) -> dict[str, Any]:
     for variant, summary in (ablation_summary.get("summaries") or {}).items():
         if variant == "full":
             continue
+        if assignment_comparison_blocked(summary, full):
+            candidates.append({
+                "variant": variant, "status": "not_evaluable",
+                "reason": "incomplete_or_incompatible_assignment_metrics",
+                "aggregate_passes": False, "passes_shadow_gate": False,
+                "success_delta": round(_metric_value(summary, "success_rate") - _metric_value(full, "success_rate"), 6),
+                "blacklist_delta": None, "tail_assignment_delta": None,
+                "preferred_major_delta": None, "utility_delta": None,
+                "slice_blocker_count": 0, "slice_blockers": [],
+            })
+            continue
         success_delta = _metric_value(summary, "success_rate") - _metric_value(full, "success_rate")
         blacklist_delta = _metric_value(summary, "blacklist_hit_rate") - _metric_value(full, "blacklist_hit_rate")
         tail_delta = _metric_value(summary, "tail_assignment_rate") - _metric_value(full, "tail_assignment_rate")
@@ -276,6 +315,13 @@ def _slice_guardrails(ablation_summary: dict[str, Any]) -> dict[str, Any]:
         baseline = by_slice_variant.get((slice_name, "full"))
         if not baseline:
             continue
+        if assignment_comparison_blocked(row, baseline):
+            blockers_by_variant.setdefault(variant, []).append({
+                "slice": slice_name, "metric": "major_assignment_observability",
+                "delta_vs_full": None, "case_count": row.get("case_count", 0),
+                "reason": "incomplete_or_incompatible_assignment_metrics",
+            })
+            continue
         checks = [
             (
                 "success_rate",
@@ -345,6 +391,17 @@ def build_quant_lab_experiment(
     benchmark_coverage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a single experiment manifest from quant outputs."""
+    promotion_gate = _promotion_gate(ablation_summary)
+    blocked_sources = [
+        name for name, summary in (
+            ("backtest", backtest_summary),
+            ("calibration", (calibration_summary or {}).get("overall")),
+        ) if assignment_metrics_blocked(summary)
+    ]
+    if blocked_sources:
+        promotion_gate.update(status="not_evaluable", reason="incomplete_assignment_metrics", blocked_sources=blocked_sources, winners=[])
+        for candidate in promotion_gate.get("candidates", []):
+            candidate.update(passes_shadow_gate=False, aggregate_passes=False, status="not_evaluable", reason="incomplete_assignment_metrics")
     return {
         "protocol_version": PROTOCOL_VERSION,
         "experiment_id": experiment_id,
@@ -363,7 +420,8 @@ def build_quant_lab_experiment(
             replay_queue_summary=replay_queue_summary,
             benchmark_coverage=benchmark_coverage,
         ),
-        "promotion_gate": _promotion_gate(ablation_summary),
+        "promotion_gate": promotion_gate,
+        "assignment_evaluation_status": "incomplete_assignment_metrics" if blocked_sources else "see_metric_digest",
         "failure_mining": failure_mining or {},
         "ablation_failure_deltas": ablation_failure_deltas or {},
         "replay_queue_summary": replay_queue_summary or {},
@@ -410,12 +468,15 @@ def build_markdown_quant_lab_report(manifest: dict[str, Any]) -> str:
     )
     for item in gate.get("candidates") or []:
         marker = "PASS" if item.get("passes_shadow_gate") else "HOLD"
+        def delta_text(key: str) -> str:
+            value = item.get(key)
+            return "N/A" if value is None else f"{value:+.3f}"
         lines.append(
             f"- `{item.get('variant')}`: {marker}, "
-            f"success {item.get('success_delta'):+.3f}, "
-            f"preferred {item.get('preferred_major_delta'):+.3f}, "
-            f"tail {item.get('tail_assignment_delta'):+.3f}, "
-            f"blacklist {item.get('blacklist_delta'):+.3f}, "
+            f"success {delta_text('success_delta')}, "
+            f"preferred {delta_text('preferred_major_delta')}, "
+            f"tail {delta_text('tail_assignment_delta')}, "
+            f"blacklist {delta_text('blacklist_delta')}, "
             f"slice blockers {item.get('slice_blocker_count', 0)}"
         )
     if not gate.get("candidates"):
@@ -427,9 +488,11 @@ def build_markdown_quant_lab_report(manifest: dict[str, Any]) -> str:
     if blockers_by_variant:
         for variant, blockers in blockers_by_variant.items():
             for blocker in blockers[:8]:
+                delta = blocker.get("delta_vs_full")
+                delta_label = "N/A" if delta is None else f"{delta:+.3f}"
                 lines.append(
                     f"- `{variant}` blocked on `{blocker.get('slice')}` "
-                    f"`{blocker.get('metric')}` delta {blocker.get('delta_vs_full'):+.3f}: "
+                    f"`{blocker.get('metric')}` delta {delta_label}: "
                     f"{blocker.get('reason')}"
                 )
     else:

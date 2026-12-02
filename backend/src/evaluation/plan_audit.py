@@ -7,6 +7,11 @@ from typing import Any
 from evaluation.plan_quality_audit import audit_plan_quality
 from models.game_matrix import VolunteerPlan
 from models.user_profile import UserProfile
+from pathfinder_harness.domains.gaokao.career_path import CareerPathEvidence
+from pathfinder_harness.domains.gaokao.plan_projection import (
+    build_counselor_plan_projection,
+    build_family_plan_projection,
+)
 
 
 def _ensure_statistics(plan: VolunteerPlan) -> VolunteerPlan:
@@ -94,10 +99,16 @@ def build_plan_audit_summary(
     *,
     coverage_report: dict[str, Any] | None = None,
     data_vintage: dict[str, Any] | None = None,
+    career_evidence_by_id: dict[str, CareerPathEvidence] | None = None,
+    plan_version: str = "draft",
 ) -> dict[str, Any]:
     """Return a compact audit payload suitable for UI and delivery review."""
     checked_plan = _ensure_statistics(plan)
-    quality = audit_plan_quality(checked_plan, profile)
+    quality = audit_plan_quality(
+        checked_plan,
+        profile,
+        career_evidence_by_id=career_evidence_by_id,
+    )
     coverage = _coverage_summary(coverage_report)
     boundary = _data_boundary(data_vintage)
     key_choices = [
@@ -117,6 +128,18 @@ def build_plan_audit_summary(
         data_boundary=boundary,
         plan=checked_plan,
     )
+    counselor_projection = build_counselor_plan_projection(
+        plan=checked_plan,
+        profile=profile,
+        career_evidence_by_id=career_evidence_by_id,
+        plan_version=plan_version,
+    )
+    family_projection = build_family_plan_projection(
+        plan=checked_plan,
+        profile=profile,
+        career_evidence_by_id=career_evidence_by_id,
+        plan_version=plan_version,
+    )
     return {
         "protocol_version": "plan-audit-summary-v1",
         "status": quality["status"],
@@ -132,6 +155,11 @@ def build_plan_audit_summary(
         "shadowed_choice_count": checked_plan.shadowed_choice_count,
         "coverage": coverage,
         "data_boundary": boundary,
+        "constraint_status": quality.get("constraint_status", "unknown"),
+        "projections": {
+            "counselor": counselor_projection.model_dump(mode="json"),
+            "family": family_projection.model_dump(mode="json"),
+        },
         "student_facing_items": items,
         "claim_boundary": (
             "This audit diagnoses plan structure and evidence boundaries. "

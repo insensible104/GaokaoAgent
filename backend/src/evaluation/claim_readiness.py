@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from evaluation.quant_lab import assignment_metrics_blocked
+
 
 PROTOCOL_VERSION = "gaokao-claim-readiness-v1"
 TARGETS = {
@@ -78,6 +80,30 @@ def build_claim_readiness(manifest: dict[str, Any]) -> dict[str, Any]:
     digest = manifest.get("metric_digest") or {}
     gate = manifest.get("promotion_gate") or {}
     checks: list[dict[str, Any]] = []
+    backtest = digest.get("backtest") or {}
+    incomplete_assignments = assignment_metrics_blocked(backtest)
+    assignment_sources = {
+        name: payload for name, payload in (
+            ("backtest", backtest),
+            ("calibration", digest.get("calibration") or {}),
+            ("ablation.full", _nested(digest, "ablation", "full") or {}),
+        )
+        if payload.get("assignment_metric_version") == "resolved-assignment-v2"
+    }
+    if assignment_sources:
+        _add_check(
+            checks,
+            name="major_assignment_observability",
+            passed=not any(assignment_metrics_blocked(payload) for payload in assignment_sources.values()),
+            severity="P0",
+            evidence={name: {key: payload.get(key) for key in (
+                "assignment_metric_version", "major_assignment_metrics_comparable",
+                "major_assignment_resolved_count", "major_assignment_unknown_count",
+                "assignment_metric_denominator", "assignment_outcome_basis",
+            )} for name, payload in assignment_sources.items()},
+            target="complete comparable major-assignment observations",
+            blocker_reason="Unknown major assignments cannot support zero-risk or agency-grade claims.",
+        )
 
     case_count = _float(digest, "backtest", "case_count")
     _add_check(
@@ -105,14 +131,15 @@ def build_claim_readiness(manifest: dict[str, Any]) -> dict[str, Any]:
         ("preferred_major_hit_rate", TARGETS["preferred_major_hit_rate"], "P1", "Preferred-major hit is not strong enough."),
     ]:
         value = _float(digest, "backtest", metric)
+        unavailable = metric == "preferred_major_hit_rate" and incomplete_assignments
         _add_check(
             checks,
             name=metric,
-            passed=value >= target,
+            passed=not unavailable and value >= target,
             severity=severity,
-            evidence=value,
+            evidence=backtest.get(metric) if unavailable else value,
             target=f">= {target:.0%}",
-            blocker_reason=reason,
+            blocker_reason="Major-assignment observations are incomplete; this rate is not comparable." if unavailable else reason,
         )
     for metric, target, severity, reason in [
         ("sliding_rate", TARGETS["sliding_rate"], "P0", "Sliding risk is too high for broad claims."),
@@ -120,14 +147,15 @@ def build_claim_readiness(manifest: dict[str, Any]) -> dict[str, Any]:
         ("tail_assignment_rate", TARGETS["tail_assignment_rate"], "P1", "Tail-assignment risk remains too high."),
     ]:
         value = _float(digest, "backtest", metric)
+        unavailable = metric in {"blacklist_hit_rate", "tail_assignment_rate"} and incomplete_assignments
         _add_check(
             checks,
             name=metric,
-            passed=value <= target,
+            passed=not unavailable and value <= target,
             severity=severity,
-            evidence=value,
+            evidence=backtest.get(metric) if unavailable else value,
             target=f"<= {target:.0%}",
-            blocker_reason=reason,
+            blocker_reason="Major-assignment observations are incomplete; this rate is not comparable." if unavailable else reason,
         )
     failure_rate = _float(digest, "failure_mining", "failure_case_rate")
     _add_check(

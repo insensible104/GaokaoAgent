@@ -11,6 +11,7 @@ from collections import defaultdict
 from typing import Iterable, Sequence
 
 from evaluation.backtest_2025 import run_plan_backtest
+from evaluation.metrics import assignment_observability, major_assignment_status
 from evaluation.schemas import ActualMajorGroupOutcome
 from models.game_matrix import VolunteerPlan
 
@@ -85,7 +86,8 @@ def _choice_prediction_record(*, case_id: str, user_rank: int, choice, outcome) 
     risk_band = str(getattr(choice, "deterministic_risk_band", "") or "unknown")
     group_admitted = bool(getattr(outcome, "group_admitted", False))
     first_hit = bool(getattr(outcome, "is_first_hit", False))
-    tail_assignment = bool(getattr(outcome, "tail_assignment_hit", False))
+    assignment_status = major_assignment_status(outcome.model_dump())
+    tail_assignment = None if assignment_status == "unresolved" else getattr(outcome, "tail_assignment_hit", False)
     group_margin = getattr(outcome, "group_rank_margin", None)
     wasted_score = bool(group_admitted and group_margin is not None and int(group_margin) >= 12_000)
     label = 1.0 if group_admitted else 0.0
@@ -111,6 +113,7 @@ def _choice_prediction_record(*, case_id: str, user_rank: int, choice, outcome) 
         "group_admitted": group_admitted,
         "first_hit": first_hit,
         "tail_assignment_hit": tail_assignment,
+        "major_assignment_status": assignment_status,
         "wasted_score_risk": wasted_score,
         "group_rank_margin": group_margin,
         "brier_error": round((predicted_prob - label) ** 2, 6),
@@ -127,7 +130,8 @@ def _summarize_bucket(rows: Sequence[dict]) -> dict:
     admitted = [1.0 if row["group_admitted"] else 0.0 for row in rows]
     predicted = [float(row["predicted_prob"]) for row in rows]
     first_hits = [1.0 if row["first_hit"] else 0.0 for row in rows]
-    tail_hits = [1.0 if row["tail_assignment_hit"] else 0.0 for row in rows]
+    resolved = [row for row in rows if major_assignment_status(row) == "resolved"]
+    tail_hits = [1.0 if row["tail_assignment_hit"] else 0.0 for row in resolved]
     wasted = [1.0 if row["wasted_score_risk"] else 0.0 for row in rows]
     observed = _mean(admitted)
     expected = _mean(predicted)
@@ -140,7 +144,8 @@ def _summarize_bucket(rows: Sequence[dict]) -> dict:
         "brier_score": round(_mean([float(row["brier_error"]) for row in rows]), 6),
         "mean_absolute_error": round(_mean([float(row["absolute_error"]) for row in rows]), 6),
         "first_hit_rate": round(_mean(first_hits), 6),
-        "tail_assignment_rate": round(_mean(tail_hits), 6),
+        "tail_assignment_rate": round(_mean(tail_hits), 6) if resolved else None,
+        **assignment_observability(rows),
         "wasted_score_rate": round(_mean(wasted), 6),
         "average_quant_score": round(_mean([float(row["quant_score"]) for row in rows]), 6),
         "average_first_hit_prob": round(_mean([float(row["first_hit_prob"]) for row in rows]), 6),
@@ -219,16 +224,16 @@ def run_quant_calibration_records(
     }
 
 
-def _pct(value: float) -> str:
-    return f"{value * 100:.1f}%"
+def _pct(value: float | None) -> str:
+    return "N/A" if value is None else f"{value * 100:.1f}%"
 
 
 def _table(title: str, rows: Sequence[dict]) -> list[str]:
     lines = [
         f"## {title}",
         "",
-        "| Bucket | Choices | Expected | Observed | Abs Calib Err | Brier | First Hit | Tail | Wasted |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Bucket | Choices | Expected | Observed | Abs Calib Err | Brier | First Hit | Tail (resolved) | Resolved | Unknown | Wasted |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for row in rows:
         lines.append(
@@ -242,14 +247,16 @@ def _table(title: str, rows: Sequence[dict]) -> list[str]:
                     _pct(float(row.get("absolute_calibration_error", 0.0))),
                     f"{float(row.get('brier_score', 0.0)):.3f}",
                     _pct(float(row.get("first_hit_rate", 0.0))),
-                    _pct(float(row.get("tail_assignment_rate", 0.0))),
+                    _pct(row.get("tail_assignment_rate")),
+                    str(row.get("major_assignment_resolved_count", 0)),
+                    str(row.get("major_assignment_unknown_count", 0)),
                     _pct(float(row.get("wasted_score_rate", 0.0))),
                 ]
             )
             + " |"
         )
     if not rows:
-        lines.append("| `empty` | 0 | 0.0% | 0.0% | 0.0% | 0.000 | 0.0% | 0.0% | 0.0% |")
+        lines.append("| `empty` | 0 | 0.0% | 0.0% | 0.0% | 0.000 | 0.0% | N/A | 0 | 0 | 0.0% |")
     return lines
 
 
@@ -261,6 +268,8 @@ def build_markdown_calibration_report(result: dict) -> str:
         "",
         f"Cases: {result.get('case_count', 0)}",
         f"Choices: {result.get('choice_count', 0)}",
+        f"Assignment labels: resolved={overall.get('major_assignment_resolved_count', 0)}, unknown={overall.get('major_assignment_unknown_count', 0)}. Tail denominator: resolved admitted choices.",
+        f"Assignment metrics comparable: {overall.get('major_assignment_metrics_comparable', False)}; legacy assignment score/audit consumers require migration.",
         "",
         "## Overall",
         "",
@@ -274,7 +283,7 @@ def build_markdown_calibration_report(result: dict) -> str:
                 _pct(float(overall.get("absolute_calibration_error", 0.0))),
                 f"{float(overall.get('brier_score', 0.0)):.3f}",
                 _pct(float(overall.get("first_hit_rate", 0.0))),
-                _pct(float(overall.get("tail_assignment_rate", 0.0))),
+                _pct(overall.get("tail_assignment_rate")),
                 _pct(float(overall.get("wasted_score_rate", 0.0))),
             ]
         )

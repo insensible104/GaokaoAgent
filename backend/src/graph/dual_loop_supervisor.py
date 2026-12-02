@@ -1,9 +1,7 @@
 ﻿"""GaokaoAgent Dual-Loop Supervisor Graph（双循环架构）"""
 from langgraph.graph import StateGraph, START, END
-from langchain_core.runnables import RunnableConfig
 
 from models.state import SupervisorState
-from models.intent import LoopType
 from agents import (
     router_agent_node,
     profiling_agent_node,
@@ -36,22 +34,26 @@ def safe_print(msg: str):
 
 def route_from_router(state: SupervisorState) -> str:
     """Read the next action selected by the supervisor policy."""
-    return state.get("next_action") or "profiling_agent"
+    next_action = state.get("next_action")
+    return END if next_action in (END, "END") else (next_action or "profiling_agent")
 
 
 def route_after_profiling(state: SupervisorState) -> str:
     """Read the next action selected by the supervisor policy."""
-    return state.get("next_action") or "game_agent"
+    next_action = state.get("next_action")
+    return END if next_action in (END, "END") else (next_action or "game_agent")
 
 
 def route_after_game(state: SupervisorState) -> str:
     """Read the next action selected by the supervisor policy."""
-    return state.get("next_action") or "report_agent"
+    next_action = state.get("next_action")
+    return END if next_action in (END, "END") else (next_action or "report_agent")
 
 
 def route_after_report(state: SupervisorState) -> str:
     """Read the next action selected by the supervisor policy."""
-    return state.get("next_action") or "critic_agent"
+    next_action = state.get("next_action")
+    return END if next_action in (END, "END") else (next_action or "critic_agent")
 
 
 def route_after_critic(state: SupervisorState) -> str:
@@ -156,7 +158,8 @@ def create_dual_loop_supervisor() -> StateGraph:
         {
             "profiling_agent": "profiling_agent",
             "deep_research": "deep_research",
-            "multimodal_parser": "multimodal_parser"
+            "multimodal_parser": "multimodal_parser",
+            END: END,
         }
     )
 
@@ -185,7 +188,8 @@ def create_dual_loop_supervisor() -> StateGraph:
         route_after_game,
         {
             "report_agent": "report_agent",
-            "deep_research": "deep_research"
+            "deep_research": "deep_research",
+            END: END,
         }
     )
 
@@ -195,7 +199,8 @@ def create_dual_loop_supervisor() -> StateGraph:
         "supervisor_after_report",
         route_after_report,
         {
-            "critic_agent": "critic_agent"
+            "critic_agent": "critic_agent",
+            END: END,
         }
     )
 
