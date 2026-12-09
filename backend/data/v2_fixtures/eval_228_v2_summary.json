@@ -1,0 +1,58 @@
+{
+  "benchmark": "2025_frozen_228_v2_rescore",
+  "metric_basis": "resolved-assignment-v2 (unknown major separated from tail; actual_2025 cutoff_replay_proxy)",
+  "strategies": [
+    {
+      "variant": "probability_only",
+      "cases": 228,
+      "group_admitted_count": 147,
+      "group_admitted_rate": 0.6447,
+      "major_resolved_count": 147,
+      "major_unknown_count": 0,
+      "resolved_preferred_major_hits": 22,
+      "resolved_preferred_major_hit_rate": 0.1497,
+      "resolved_tail_assignment_count": 47,
+      "resolved_tail_assignment_rate": 0.3197,
+      "metrics_comparable": true
+    },
+    {
+      "variant": "full",
+      "cases": 228,
+      "group_admitted_count": 147,
+      "group_admitted_rate": 0.6447,
+      "major_resolved_count": 147,
+      "major_unknown_count": 0,
+      "resolved_preferred_major_hits": 42,
+      "resolved_preferred_major_hit_rate": 0.2857,
+      "resolved_tail_assignment_count": 36,
+      "resolved_tail_assignment_rate": 0.2449,
+      "metrics_comparable": true
+    },
+    {
+      "variant": "front_major_boost",
+      "cases": 228,
+      "group_admitted_count": 147,
+      "group_admitted_rate": 0.6447,
+      "major_resolved_count": 146,
+      "major_unknown_count": 1,
+      "resolved_preferred_major_hits": 58,
+      "resolved_preferred_major_hit_rate": 0.3973,
+      "resolved_tail_assignment_count": 35,
+      "resolved_tail_assignment_rate": 0.2397,
+      "metrics_comparable": false
+    },
+    {
+      "variant": "v2_native_quant",
+      "cases": 228,
+      "group_admitted_count": 149,
+      "group_admitted_rate": 0.6535,
+      "major_resolved_count": 148,
+      "major_unknown_count": 1,
+      "resolved_preferred_major_hits": 63,
+      "resolved_preferred_major_hit_rate": 0.4257,
+      "resolved_tail_assignment_count": 35,
+      "resolved_tail_assignment_rate": 0.2365,
+      "metrics_comparable": false
+    }
+  ]
+}

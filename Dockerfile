@@ -9,11 +9,13 @@ COPY data/evidence_autopilot/real_case_v0.json /app/data/evidence_autopilot/real
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: FastAPI Backend (Route A)
+# Stage 2: FastAPI Backend (Converged GaokaoAgent v2)
 FROM python:3.11-slim AS backend
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/backend/src \
+    GAOKAO_V2_DB_PATH=/app/runs/gaokao_v2.db
 
 WORKDIR /app/backend
 
@@ -27,11 +29,10 @@ ENV PATH="/root/.local/bin:$PATH"
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev
 
-# Copy backend source
+# Copy backend source, data, evidence, and built frontend
 COPY backend/ ./
-
-# Copy built frontend to `/app/frontend/dist` so `src.main` can mount it under `/app`
+COPY data/evidence_autopilot /app/data/evidence_autopilot
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
 EXPOSE 8000
-CMD ["uv", "run", "uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "uvicorn", "gaokao_v2.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

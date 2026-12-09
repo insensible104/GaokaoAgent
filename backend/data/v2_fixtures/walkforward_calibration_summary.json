@@ -1,0 +1,1250 @@
+{
+  "benchmark": "2025_walkforward_point_in_time_calibration",
+  "cases": 228,
+  "evaluated_group_pairs": 1702,
+  "pinball_loss_p10": 1198.4,
+  "pinball_loss_p50_mae": 2582.8,
+  "pinball_loss_p90": 1418.7,
+  "true_p50_mae": 5165.5,
+  "mean_interval_width_80pct": 12823.3,
+  "interval_coverage_80pct": 0.7562,
+  "interval_coverage_90pct": 0.8884,
+  "brier_score": 0.0764,
+  "ece_10bin": 0.0356,
+  "oracle_regret_mean": 0.0609,
+  "mean_oracle_regret": 0.0609,
+  "calibration_fit_years": [
+    2022,
+    2023,
+    2024
+  ],
+  "rolling_origin_baselines": {
+    "fit_years": [
+      2022,
+      2023,
+      2024
+    ],
+    "eval_years": [
+      2022,
+      2023,
+      2024,
+      2025
+    ],
+    "lineage_policy": "GroupLineageResolver strict pre-target linkage (zero future leakage)",
+    "as_of_policy": "{target_year}-06-25T12:00:00Z with historical years strictly < target_year",
+    "baseline_interval_note": "last_year uses +/- 0.08*r[-1] Gaussian band; robust_multi_year_median and simple_linear_trend use +/- MAD Gaussian band (0.08 fallback when 1yr); quant_engine_calibrated uses 3-param supply-demand mean + Student-t (df=4) heteroskedastic EB MC scale.",
+    "total_pairs": 3893,
+    "pre_2025_fit_pairs": 2212,
+    "heldout_2025_pairs": 1681,
+    "overall": {
+      "last_year": {
+        "n": 3893,
+        "p50_mae": 5864.4,
+        "pinball_p10": 1294.4,
+        "pinball_p50": 2932.2,
+        "pinball_p90": 2075.3,
+        "interval_coverage_80pct": 0.6052,
+        "interval_coverage_90pct": 0.7038,
+        "mean_interval_width_80pct": 11002.3,
+        "win_rate_vs_last_year": null,
+        "active_vs_last_year_n": 0
+      },
+      "robust_multi_year_median": {
+        "n": 3893,
+        "p50_mae": 6172.6,
+        "pinball_p10": 1301.3,
+        "pinball_p50": 3086.3,
+        "pinball_p90": 2400.3,
+        "interval_coverage_80pct": 0.5512,
+        "interval_coverage_90pct": 0.6453,
+        "mean_interval_width_80pct": 10655.5,
+        "win_rate_vs_last_year": 0.3878,
+        "active_vs_last_year_n": 1346
+      },
+      "simple_linear_trend": {
+        "n": 3893,
+        "p50_mae": 6294.3,
+        "pinball_p10": 1378.5,
+        "pinball_p50": 3147.1,
+        "pinball_p90": 2355.6,
+        "interval_coverage_80pct": 0.5379,
+        "interval_coverage_90pct": 0.6378,
+        "mean_interval_width_80pct": 10630.0,
+        "win_rate_vs_last_year": 0.3847,
+        "active_vs_last_year_n": 1448
+      },
+      "quant_engine_calibrated": {
+        "n": 3893,
+        "p50_mae": 5504.4,
+        "pinball_p10": 1223.3,
+        "pinball_p50": 2752.2,
+        "pinball_p90": 1737.1,
+        "interval_coverage_80pct": 0.8053,
+        "interval_coverage_90pct": 0.8895,
+        "mean_interval_width_80pct": 15256.8,
+        "win_rate_vs_last_year": 0.5904,
+        "active_vs_last_year_n": 3491
+      }
+    },
+    "pre_2025_fit_summary": {
+      "last_year": {
+        "n": 2212,
+        "p50_mae": 4549.6,
+        "pinball_p10": 1107.2,
+        "pinball_p50": 2274.8,
+        "pinball_p90": 1555.7,
+        "interval_coverage_80pct": 0.6108,
+        "interval_coverage_90pct": 0.703,
+        "mean_interval_width_80pct": 9278.5,
+        "win_rate_vs_last_year": null,
+        "active_vs_last_year_n": 0
+      },
+      "robust_multi_year_median": {
+        "n": 2212,
+        "p50_mae": 4731.6,
+        "pinball_p10": 1119.0,
+        "pinball_p50": 2365.8,
+        "pinball_p90": 1751.1,
+        "interval_coverage_80pct": 0.5579,
+        "interval_coverage_90pct": 0.6438,
+        "mean_interval_width_80pct": 8749.7,
+        "win_rate_vs_last_year": 0.3928,
+        "active_vs_last_year_n": 779
+      },
+      "simple_linear_trend": {
+        "n": 2212,
+        "p50_mae": 5111.3,
+        "pinball_p10": 1218.6,
+        "pinball_p50": 2555.7,
+        "pinball_p90": 1828.7,
+        "interval_coverage_80pct": 0.5289,
+        "interval_coverage_90pct": 0.627,
+        "mean_interval_width_80pct": 8749.4,
+        "win_rate_vs_last_year": 0.3642,
+        "active_vs_last_year_n": 843
+      },
+      "quant_engine_calibrated": {
+        "n": 2212,
+        "p50_mae": 4223.5,
+        "pinball_p10": 961.7,
+        "pinball_p50": 2111.8,
+        "pinball_p90": 1358.8,
+        "interval_coverage_80pct": 0.8088,
+        "interval_coverage_90pct": 0.8892,
+        "mean_interval_width_80pct": 12542.1,
+        "win_rate_vs_last_year": 0.5755,
+        "active_vs_last_year_n": 2000
+      }
+    },
+    "heldout_2025_summary": {
+      "last_year": {
+        "n": 1681,
+        "p50_mae": 7594.6,
+        "pinball_p10": 1540.8,
+        "pinball_p50": 3797.3,
+        "pinball_p90": 2759.1,
+        "interval_coverage_80pct": 0.5979,
+        "interval_coverage_90pct": 0.7049,
+        "mean_interval_width_80pct": 13270.5,
+        "win_rate_vs_last_year": null,
+        "active_vs_last_year_n": 0
+      },
+      "robust_multi_year_median": {
+        "n": 1681,
+        "p50_mae": 8068.9,
+        "pinball_p10": 1541.2,
+        "pinball_p50": 4034.5,
+        "pinball_p90": 3254.6,
+        "interval_coverage_80pct": 0.5425,
+        "interval_coverage_90pct": 0.6472,
+        "mean_interval_width_80pct": 13163.3,
+        "win_rate_vs_last_year": 0.381,
+        "active_vs_last_year_n": 567
+      },
+      "simple_linear_trend": {
+        "n": 1681,
+        "p50_mae": 7850.9,
+        "pinball_p10": 1588.9,
+        "pinball_p50": 3925.4,
+        "pinball_p90": 3048.9,
+        "interval_coverage_80pct": 0.5497,
+        "interval_coverage_90pct": 0.652,
+        "mean_interval_width_80pct": 13104.6,
+        "win_rate_vs_last_year": 0.4132,
+        "active_vs_last_year_n": 605
+      },
+      "quant_engine_calibrated": {
+        "n": 1681,
+        "p50_mae": 7189.8,
+        "pinball_p10": 1567.6,
+        "pinball_p50": 3594.9,
+        "pinball_p90": 2234.8,
+        "interval_coverage_80pct": 0.8007,
+        "interval_coverage_90pct": 0.8899,
+        "mean_interval_width_80pct": 18829.1,
+        "win_rate_vs_last_year": 0.6103,
+        "active_vs_last_year_n": 1491
+      }
+    },
+    "by_year": {
+      "2022": {
+        "last_year": {
+          "n": 620,
+          "p50_mae": 4500.0,
+          "pinball_p10": 954.4,
+          "pinball_p50": 2250.0,
+          "pinball_p90": 1481.1,
+          "interval_coverage_80pct": 0.6629,
+          "interval_coverage_90pct": 0.7597,
+          "mean_interval_width_80pct": 10276.3,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 620,
+          "p50_mae": 4500.0,
+          "pinball_p10": 954.4,
+          "pinball_p50": 2250.0,
+          "pinball_p90": 1481.1,
+          "interval_coverage_80pct": 0.6629,
+          "interval_coverage_90pct": 0.7597,
+          "mean_interval_width_80pct": 10276.3,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "simple_linear_trend": {
+          "n": 620,
+          "p50_mae": 4500.0,
+          "pinball_p10": 954.4,
+          "pinball_p50": 2250.0,
+          "pinball_p90": 1481.1,
+          "interval_coverage_80pct": 0.6629,
+          "interval_coverage_90pct": 0.7597,
+          "mean_interval_width_80pct": 10276.3,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "quant_engine_calibrated": {
+          "n": 620,
+          "p50_mae": 3881.0,
+          "pinball_p10": 746.4,
+          "pinball_p50": 1940.5,
+          "pinball_p90": 1337.0,
+          "interval_coverage_80pct": 0.8452,
+          "interval_coverage_90pct": 0.9097,
+          "mean_interval_width_80pct": 12243.6,
+          "win_rate_vs_last_year": 0.5869,
+          "active_vs_last_year_n": 564
+        }
+      },
+      "2023": {
+        "last_year": {
+          "n": 770,
+          "p50_mae": 3857.5,
+          "pinball_p10": 870.3,
+          "pinball_p50": 1928.7,
+          "pinball_p90": 1478.3,
+          "interval_coverage_80pct": 0.5909,
+          "interval_coverage_90pct": 0.6818,
+          "mean_interval_width_80pct": 8023.3,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 770,
+          "p50_mae": 4090.8,
+          "pinball_p10": 906.5,
+          "pinball_p50": 2045.4,
+          "pinball_p90": 1602.4,
+          "interval_coverage_80pct": 0.5351,
+          "interval_coverage_90pct": 0.626,
+          "mean_interval_width_80pct": 7589.4,
+          "win_rate_vs_last_year": 0.3995,
+          "active_vs_last_year_n": 373
+        },
+        "simple_linear_trend": {
+          "n": 770,
+          "p50_mae": 4711.5,
+          "pinball_p10": 990.2,
+          "pinball_p50": 2355.7,
+          "pinball_p90": 1779.7,
+          "interval_coverage_80pct": 0.4792,
+          "interval_coverage_90pct": 0.5948,
+          "mean_interval_width_80pct": 7590.9,
+          "win_rate_vs_last_year": 0.3592,
+          "active_vs_last_year_n": 373
+        },
+        "quant_engine_calibrated": {
+          "n": 770,
+          "p50_mae": 3717.4,
+          "pinball_p10": 845.5,
+          "pinball_p50": 1858.7,
+          "pinball_p90": 1208.0,
+          "interval_coverage_80pct": 0.8052,
+          "interval_coverage_90pct": 0.8961,
+          "mean_interval_width_80pct": 11525.3,
+          "win_rate_vs_last_year": 0.5608,
+          "active_vs_last_year_n": 674
+        }
+      },
+      "2024": {
+        "last_year": {
+          "n": 822,
+          "p50_mae": 5235.3,
+          "pinball_p10": 1444.3,
+          "pinball_p50": 2617.7,
+          "pinball_p90": 1684.4,
+          "interval_coverage_80pct": 0.59,
+          "interval_coverage_90pct": 0.68,
+          "mean_interval_width_80pct": 9701.8,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 822,
+          "p50_mae": 5506.5,
+          "pinball_p10": 1442.1,
+          "pinball_p50": 2753.3,
+          "pinball_p90": 2094.1,
+          "interval_coverage_80pct": 0.5,
+          "interval_coverage_90pct": 0.573,
+          "mean_interval_width_80pct": 8685.0,
+          "win_rate_vs_last_year": 0.3867,
+          "active_vs_last_year_n": 406
+        },
+        "simple_linear_trend": {
+          "n": 822,
+          "p50_mae": 5947.0,
+          "pinball_p10": 1631.9,
+          "pinball_p50": 2973.5,
+          "pinball_p90": 2136.9,
+          "interval_coverage_80pct": 0.4745,
+          "interval_coverage_90pct": 0.5572,
+          "mean_interval_width_80pct": 8683.0,
+          "win_rate_vs_last_year": 0.3681,
+          "active_vs_last_year_n": 470
+        },
+        "quant_engine_calibrated": {
+          "n": 822,
+          "p50_mae": 4956.1,
+          "pinball_p10": 1232.9,
+          "pinball_p50": 2478.0,
+          "pinball_p90": 1516.6,
+          "interval_coverage_80pct": 0.7847,
+          "interval_coverage_90pct": 0.8674,
+          "mean_interval_width_80pct": 13719.6,
+          "win_rate_vs_last_year": 0.5801,
+          "active_vs_last_year_n": 762
+        }
+      },
+      "2025": {
+        "last_year": {
+          "n": 1681,
+          "p50_mae": 7594.6,
+          "pinball_p10": 1540.8,
+          "pinball_p50": 3797.3,
+          "pinball_p90": 2759.1,
+          "interval_coverage_80pct": 0.5979,
+          "interval_coverage_90pct": 0.7049,
+          "mean_interval_width_80pct": 13270.5,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 1681,
+          "p50_mae": 8068.9,
+          "pinball_p10": 1541.2,
+          "pinball_p50": 4034.5,
+          "pinball_p90": 3254.6,
+          "interval_coverage_80pct": 0.5425,
+          "interval_coverage_90pct": 0.6472,
+          "mean_interval_width_80pct": 13163.3,
+          "win_rate_vs_last_year": 0.381,
+          "active_vs_last_year_n": 567
+        },
+        "simple_linear_trend": {
+          "n": 1681,
+          "p50_mae": 7850.9,
+          "pinball_p10": 1588.9,
+          "pinball_p50": 3925.4,
+          "pinball_p90": 3048.9,
+          "interval_coverage_80pct": 0.5497,
+          "interval_coverage_90pct": 0.652,
+          "mean_interval_width_80pct": 13104.6,
+          "win_rate_vs_last_year": 0.4132,
+          "active_vs_last_year_n": 605
+        },
+        "quant_engine_calibrated": {
+          "n": 1681,
+          "p50_mae": 7189.8,
+          "pinball_p10": 1567.6,
+          "pinball_p50": 3594.9,
+          "pinball_p90": 2234.8,
+          "interval_coverage_80pct": 0.8007,
+          "interval_coverage_90pct": 0.8899,
+          "mean_interval_width_80pct": 18829.1,
+          "win_rate_vs_last_year": 0.6103,
+          "active_vs_last_year_n": 1491
+        }
+      }
+    },
+    "by_slice": {
+      "1yr": {
+        "last_year": {
+          "n": 2445,
+          "p50_mae": 6436.6,
+          "pinball_p10": 1421.3,
+          "pinball_p50": 3218.3,
+          "pinball_p90": 2282.6,
+          "interval_coverage_80pct": 0.6115,
+          "interval_coverage_90pct": 0.7072,
+          "mean_interval_width_80pct": 12004.2,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 2445,
+          "p50_mae": 6436.6,
+          "pinball_p10": 1421.3,
+          "pinball_p50": 3218.3,
+          "pinball_p90": 2282.6,
+          "interval_coverage_80pct": 0.6115,
+          "interval_coverage_90pct": 0.7072,
+          "mean_interval_width_80pct": 12004.2,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "simple_linear_trend": {
+          "n": 2445,
+          "p50_mae": 6436.6,
+          "pinball_p10": 1421.3,
+          "pinball_p50": 3218.3,
+          "pinball_p90": 2282.6,
+          "interval_coverage_80pct": 0.6115,
+          "interval_coverage_90pct": 0.7072,
+          "mean_interval_width_80pct": 12004.2,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "quant_engine_calibrated": {
+          "n": 2445,
+          "p50_mae": 6018.0,
+          "pinball_p10": 1355.1,
+          "pinball_p50": 3009.0,
+          "pinball_p90": 1895.2,
+          "interval_coverage_80pct": 0.8086,
+          "interval_coverage_90pct": 0.8843,
+          "mean_interval_width_80pct": 16322.7,
+          "win_rate_vs_last_year": 0.5976,
+          "active_vs_last_year_n": 2157
+        }
+      },
+      "2+yr": {
+        "last_year": {
+          "n": 1448,
+          "p50_mae": 4898.2,
+          "pinball_p10": 1080.1,
+          "pinball_p50": 2449.1,
+          "pinball_p90": 1725.2,
+          "interval_coverage_80pct": 0.5946,
+          "interval_coverage_90pct": 0.6982,
+          "mean_interval_width_80pct": 9310.5,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 1448,
+          "p50_mae": 5726.9,
+          "pinball_p10": 1098.7,
+          "pinball_p50": 2863.5,
+          "pinball_p90": 2599.0,
+          "interval_coverage_80pct": 0.4496,
+          "interval_coverage_90pct": 0.5407,
+          "mean_interval_width_80pct": 8378.1,
+          "win_rate_vs_last_year": 0.3878,
+          "active_vs_last_year_n": 1346
+        },
+        "simple_linear_trend": {
+          "n": 1448,
+          "p50_mae": 6053.9,
+          "pinball_p10": 1306.3,
+          "pinball_p50": 3027.0,
+          "pinball_p90": 2478.9,
+          "interval_coverage_80pct": 0.4137,
+          "interval_coverage_90pct": 0.5207,
+          "mean_interval_width_80pct": 8309.6,
+          "win_rate_vs_last_year": 0.3847,
+          "active_vs_last_year_n": 1448
+        },
+        "quant_engine_calibrated": {
+          "n": 1448,
+          "p50_mae": 4637.1,
+          "pinball_p10": 1000.8,
+          "pinball_p50": 2318.5,
+          "pinball_p90": 1470.0,
+          "interval_coverage_80pct": 0.7997,
+          "interval_coverage_90pct": 0.8985,
+          "mean_interval_width_80pct": 13457.0,
+          "win_rate_vs_last_year": 0.5787,
+          "active_vs_last_year_n": 1334
+        }
+      },
+      "regime_break": {
+        "last_year": {
+          "n": 2051,
+          "p50_mae": 6516.2,
+          "pinball_p10": 1439.9,
+          "pinball_p50": 3258.1,
+          "pinball_p90": 2290.2,
+          "interval_coverage_80pct": 0.5929,
+          "interval_coverage_90pct": 0.6923,
+          "mean_interval_width_80pct": 11613.1,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 2051,
+          "p50_mae": 6757.9,
+          "pinball_p10": 1425.8,
+          "pinball_p50": 3379.0,
+          "pinball_p90": 2522.9,
+          "interval_coverage_80pct": 0.5534,
+          "interval_coverage_90pct": 0.6514,
+          "mean_interval_width_80pct": 11623.6,
+          "win_rate_vs_last_year": 0.3889,
+          "active_vs_last_year_n": 468
+        },
+        "simple_linear_trend": {
+          "n": 2051,
+          "p50_mae": 6720.2,
+          "pinball_p10": 1486.1,
+          "pinball_p50": 3360.1,
+          "pinball_p90": 2431.4,
+          "interval_coverage_80pct": 0.5451,
+          "interval_coverage_90pct": 0.6475,
+          "mean_interval_width_80pct": 11592.2,
+          "win_rate_vs_last_year": 0.377,
+          "active_vs_last_year_n": 496
+        },
+        "quant_engine_calibrated": {
+          "n": 2051,
+          "p50_mae": 6159.1,
+          "pinball_p10": 1417.1,
+          "pinball_p50": 3079.6,
+          "pinball_p90": 1852.0,
+          "interval_coverage_80pct": 0.8128,
+          "interval_coverage_90pct": 0.8942,
+          "mean_interval_width_80pct": 17059.3,
+          "win_rate_vs_last_year": 0.6024,
+          "active_vs_last_year_n": 1846
+        }
+      },
+      "stable": {
+        "last_year": {
+          "n": 1842,
+          "p50_mae": 5138.7,
+          "pinball_p10": 1132.4,
+          "pinball_p50": 2569.3,
+          "pinball_p90": 1836.0,
+          "interval_coverage_80pct": 0.6189,
+          "interval_coverage_90pct": 0.7166,
+          "mean_interval_width_80pct": 10322.1,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 1842,
+          "p50_mae": 5521.0,
+          "pinball_p10": 1162.7,
+          "pinball_p50": 2760.5,
+          "pinball_p90": 2263.8,
+          "interval_coverage_80pct": 0.5489,
+          "interval_coverage_90pct": 0.6384,
+          "mean_interval_width_80pct": 9577.5,
+          "win_rate_vs_last_year": 0.3872,
+          "active_vs_last_year_n": 878
+        },
+        "simple_linear_trend": {
+          "n": 1842,
+          "p50_mae": 5820.1,
+          "pinball_p10": 1258.7,
+          "pinball_p50": 2910.0,
+          "pinball_p90": 2271.2,
+          "interval_coverage_80pct": 0.5299,
+          "interval_coverage_90pct": 0.627,
+          "mean_interval_width_80pct": 9558.6,
+          "win_rate_vs_last_year": 0.3887,
+          "active_vs_last_year_n": 952
+        },
+        "quant_engine_calibrated": {
+          "n": 1842,
+          "p50_mae": 4775.3,
+          "pinball_p10": 1007.6,
+          "pinball_p50": 2387.7,
+          "pinball_p90": 1609.1,
+          "interval_coverage_80pct": 0.797,
+          "interval_coverage_90pct": 0.8844,
+          "mean_interval_width_80pct": 13249.8,
+          "win_rate_vs_last_year": 0.5769,
+          "active_vs_last_year_n": 1645
+        }
+      }
+    },
+    "by_eval_split_and_slice": {
+      "pre_2025_fit": {
+        "1yr": {
+          "last_year": {
+            "n": 1369,
+            "p50_mae": 4909.8,
+            "pinball_p10": 1209.6,
+            "pinball_p50": 2454.9,
+            "pinball_p90": 1689.6,
+            "interval_coverage_80pct": 0.615,
+            "interval_coverage_90pct": 0.7027,
+            "mean_interval_width_80pct": 9699.7,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 1369,
+            "p50_mae": 4909.8,
+            "pinball_p10": 1209.6,
+            "pinball_p50": 2454.9,
+            "pinball_p90": 1689.6,
+            "interval_coverage_80pct": 0.615,
+            "interval_coverage_90pct": 0.7027,
+            "mean_interval_width_80pct": 9699.7,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "simple_linear_trend": {
+            "n": 1369,
+            "p50_mae": 4909.8,
+            "pinball_p10": 1209.6,
+            "pinball_p50": 2454.9,
+            "pinball_p90": 1689.6,
+            "interval_coverage_80pct": 0.615,
+            "interval_coverage_90pct": 0.7027,
+            "mean_interval_width_80pct": 9699.7,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "quant_engine_calibrated": {
+            "n": 1369,
+            "p50_mae": 4481.9,
+            "pinball_p10": 1046.9,
+            "pinball_p50": 2240.9,
+            "pinball_p90": 1480.3,
+            "interval_coverage_80pct": 0.813,
+            "interval_coverage_90pct": 0.8795,
+            "mean_interval_width_80pct": 12911.8,
+            "win_rate_vs_last_year": 0.5902,
+            "active_vs_last_year_n": 1220
+          }
+        },
+        "2+yr": {
+          "last_year": {
+            "n": 843,
+            "p50_mae": 3964.6,
+            "pinball_p10": 940.8,
+            "pinball_p50": 1982.3,
+            "pinball_p90": 1338.2,
+            "interval_coverage_80pct": 0.6038,
+            "interval_coverage_90pct": 0.7034,
+            "mean_interval_width_80pct": 8594.6,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 843,
+            "p50_mae": 4442.2,
+            "pinball_p10": 971.8,
+            "pinball_p50": 2221.1,
+            "pinball_p90": 1851.0,
+            "interval_coverage_80pct": 0.465,
+            "interval_coverage_90pct": 0.548,
+            "mean_interval_width_80pct": 7206.9,
+            "win_rate_vs_last_year": 0.3928,
+            "active_vs_last_year_n": 779
+          },
+          "simple_linear_trend": {
+            "n": 843,
+            "p50_mae": 5438.6,
+            "pinball_p10": 1233.3,
+            "pinball_p50": 2719.3,
+            "pinball_p90": 2054.7,
+            "interval_coverage_80pct": 0.3891,
+            "interval_coverage_90pct": 0.5042,
+            "mean_interval_width_80pct": 7206.2,
+            "win_rate_vs_last_year": 0.3642,
+            "active_vs_last_year_n": 843
+          },
+          "quant_engine_calibrated": {
+            "n": 843,
+            "p50_mae": 3804.0,
+            "pinball_p10": 823.3,
+            "pinball_p50": 1902.0,
+            "pinball_p90": 1161.5,
+            "interval_coverage_80pct": 0.8019,
+            "interval_coverage_90pct": 0.9051,
+            "mean_interval_width_80pct": 11941.7,
+            "win_rate_vs_last_year": 0.5526,
+            "active_vs_last_year_n": 780
+          }
+        },
+        "regime_break": {
+          "last_year": {
+            "n": 809,
+            "p50_mae": 4672.5,
+            "pinball_p10": 1235.7,
+            "pinball_p50": 2336.3,
+            "pinball_p90": 1612.7,
+            "interval_coverage_80pct": 0.5871,
+            "interval_coverage_90pct": 0.6749,
+            "mean_interval_width_80pct": 8407.0,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 809,
+            "p50_mae": 4741.9,
+            "pinball_p10": 1194.6,
+            "pinball_p50": 2371.0,
+            "pinball_p90": 1723.6,
+            "interval_coverage_80pct": 0.5476,
+            "interval_coverage_90pct": 0.6316,
+            "mean_interval_width_80pct": 8235.3,
+            "win_rate_vs_last_year": 0.3927,
+            "active_vs_last_year_n": 191
+          },
+          "simple_linear_trend": {
+            "n": 809,
+            "p50_mae": 4927.1,
+            "pinball_p10": 1275.5,
+            "pinball_p50": 2463.5,
+            "pinball_p90": 1768.9,
+            "interval_coverage_80pct": 0.5352,
+            "interval_coverage_90pct": 0.6316,
+            "mean_interval_width_80pct": 8235.3,
+            "win_rate_vs_last_year": 0.3822,
+            "active_vs_last_year_n": 191
+          },
+          "quant_engine_calibrated": {
+            "n": 809,
+            "p50_mae": 4440.5,
+            "pinball_p10": 1107.7,
+            "pinball_p50": 2220.3,
+            "pinball_p90": 1368.3,
+            "interval_coverage_80pct": 0.8146,
+            "interval_coverage_90pct": 0.885,
+            "mean_interval_width_80pct": 12780.1,
+            "win_rate_vs_last_year": 0.5883,
+            "active_vs_last_year_n": 736
+          }
+        },
+        "stable": {
+          "last_year": {
+            "n": 1403,
+            "p50_mae": 4478.7,
+            "pinball_p10": 1033.0,
+            "pinball_p50": 2239.3,
+            "pinball_p90": 1522.8,
+            "interval_coverage_80pct": 0.6244,
+            "interval_coverage_90pct": 0.7192,
+            "mean_interval_width_80pct": 9781.1,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 1403,
+            "p50_mae": 4725.6,
+            "pinball_p10": 1075.4,
+            "pinball_p50": 2362.8,
+            "pinball_p90": 1766.9,
+            "interval_coverage_80pct": 0.5638,
+            "interval_coverage_90pct": 0.6507,
+            "mean_interval_width_80pct": 9046.3,
+            "win_rate_vs_last_year": 0.3929,
+            "active_vs_last_year_n": 588
+          },
+          "simple_linear_trend": {
+            "n": 1403,
+            "p50_mae": 5217.6,
+            "pinball_p10": 1185.8,
+            "pinball_p50": 2608.8,
+            "pinball_p90": 1863.2,
+            "interval_coverage_80pct": 0.5253,
+            "interval_coverage_90pct": 0.6244,
+            "mean_interval_width_80pct": 9045.9,
+            "win_rate_vs_last_year": 0.3589,
+            "active_vs_last_year_n": 652
+          },
+          "quant_engine_calibrated": {
+            "n": 1403,
+            "p50_mae": 4098.4,
+            "pinball_p10": 877.5,
+            "pinball_p50": 2049.2,
+            "pinball_p90": 1353.4,
+            "interval_coverage_80pct": 0.8054,
+            "interval_coverage_90pct": 0.8917,
+            "mean_interval_width_80pct": 12404.8,
+            "win_rate_vs_last_year": 0.568,
+            "active_vs_last_year_n": 1264
+          }
+        }
+      },
+      "heldout_2025": {
+        "1yr": {
+          "last_year": {
+            "n": 1076,
+            "p50_mae": 8379.2,
+            "pinball_p10": 1690.6,
+            "pinball_p50": 4189.6,
+            "pinball_p90": 3037.1,
+            "interval_coverage_80pct": 0.6069,
+            "interval_coverage_90pct": 0.7128,
+            "mean_interval_width_80pct": 14936.2,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 1076,
+            "p50_mae": 8379.2,
+            "pinball_p10": 1690.6,
+            "pinball_p50": 4189.6,
+            "pinball_p90": 3037.1,
+            "interval_coverage_80pct": 0.6069,
+            "interval_coverage_90pct": 0.7128,
+            "mean_interval_width_80pct": 14936.2,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "simple_linear_trend": {
+            "n": 1076,
+            "p50_mae": 8379.2,
+            "pinball_p10": 1690.6,
+            "pinball_p50": 4189.6,
+            "pinball_p90": 3037.1,
+            "interval_coverage_80pct": 0.6069,
+            "interval_coverage_90pct": 0.7128,
+            "mean_interval_width_80pct": 14936.2,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "quant_engine_calibrated": {
+            "n": 1076,
+            "p50_mae": 7972.4,
+            "pinball_p10": 1747.2,
+            "pinball_p50": 3986.2,
+            "pinball_p90": 2423.1,
+            "interval_coverage_80pct": 0.803,
+            "interval_coverage_90pct": 0.8903,
+            "mean_interval_width_80pct": 20662.5,
+            "win_rate_vs_last_year": 0.6073,
+            "active_vs_last_year_n": 937
+          }
+        },
+        "2+yr": {
+          "last_year": {
+            "n": 605,
+            "p50_mae": 6199.2,
+            "pinball_p10": 1274.2,
+            "pinball_p50": 3099.6,
+            "pinball_p90": 2264.6,
+            "interval_coverage_80pct": 0.5818,
+            "interval_coverage_90pct": 0.6909,
+            "mean_interval_width_80pct": 10308.0,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 605,
+            "p50_mae": 7517.1,
+            "pinball_p10": 1275.5,
+            "pinball_p50": 3758.6,
+            "pinball_p90": 3641.4,
+            "interval_coverage_80pct": 0.4281,
+            "interval_coverage_90pct": 0.5306,
+            "mean_interval_width_80pct": 10010.1,
+            "win_rate_vs_last_year": 0.381,
+            "active_vs_last_year_n": 567
+          },
+          "simple_linear_trend": {
+            "n": 605,
+            "p50_mae": 6911.3,
+            "pinball_p10": 1408.0,
+            "pinball_p50": 3455.7,
+            "pinball_p90": 3069.9,
+            "interval_coverage_80pct": 0.4479,
+            "interval_coverage_90pct": 0.5438,
+            "mean_interval_width_80pct": 9847.1,
+            "win_rate_vs_last_year": 0.4132,
+            "active_vs_last_year_n": 605
+          },
+          "quant_engine_calibrated": {
+            "n": 605,
+            "p50_mae": 5797.9,
+            "pinball_p10": 1248.1,
+            "pinball_p50": 2898.9,
+            "pinball_p90": 1899.9,
+            "interval_coverage_80pct": 0.7967,
+            "interval_coverage_90pct": 0.8893,
+            "mean_interval_width_80pct": 15568.4,
+            "win_rate_vs_last_year": 0.6155,
+            "active_vs_last_year_n": 554
+          }
+        },
+        "regime_break": {
+          "last_year": {
+            "n": 1242,
+            "p50_mae": 7717.1,
+            "pinball_p10": 1572.9,
+            "pinball_p50": 3858.5,
+            "pinball_p90": 2731.5,
+            "interval_coverage_80pct": 0.5966,
+            "interval_coverage_90pct": 0.7037,
+            "mean_interval_width_80pct": 13701.5,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 1242,
+            "p50_mae": 8071.0,
+            "pinball_p10": 1576.4,
+            "pinball_p50": 4035.5,
+            "pinball_p90": 3043.5,
+            "interval_coverage_80pct": 0.5572,
+            "interval_coverage_90pct": 0.6643,
+            "mean_interval_width_80pct": 13830.6,
+            "win_rate_vs_last_year": 0.3863,
+            "active_vs_last_year_n": 277
+          },
+          "simple_linear_trend": {
+            "n": 1242,
+            "p50_mae": 7888.1,
+            "pinball_p10": 1623.3,
+            "pinball_p50": 3944.0,
+            "pinball_p90": 2862.9,
+            "interval_coverage_80pct": 0.5515,
+            "interval_coverage_90pct": 0.6578,
+            "mean_interval_width_80pct": 13778.8,
+            "win_rate_vs_last_year": 0.3738,
+            "active_vs_last_year_n": 305
+          },
+          "quant_engine_calibrated": {
+            "n": 1242,
+            "p50_mae": 7278.6,
+            "pinball_p10": 1618.6,
+            "pinball_p50": 3639.3,
+            "pinball_p90": 2167.0,
+            "interval_coverage_80pct": 0.8116,
+            "interval_coverage_90pct": 0.9002,
+            "mean_interval_width_80pct": 19846.6,
+            "win_rate_vs_last_year": 0.6117,
+            "active_vs_last_year_n": 1110
+          }
+        },
+        "stable": {
+          "last_year": {
+            "n": 439,
+            "p50_mae": 7248.0,
+            "pinball_p10": 1449.8,
+            "pinball_p50": 3624.0,
+            "pinball_p90": 2837.0,
+            "interval_coverage_80pct": 0.6014,
+            "interval_coverage_90pct": 0.7084,
+            "mean_interval_width_80pct": 12051.3,
+            "win_rate_vs_last_year": null,
+            "active_vs_last_year_n": 0
+          },
+          "robust_multi_year_median": {
+            "n": 439,
+            "p50_mae": 8062.9,
+            "pinball_p10": 1441.7,
+            "pinball_p50": 4031.4,
+            "pinball_p90": 3851.6,
+            "interval_coverage_80pct": 0.5011,
+            "interval_coverage_90pct": 0.5991,
+            "mean_interval_width_80pct": 11275.3,
+            "win_rate_vs_last_year": 0.3759,
+            "active_vs_last_year_n": 290
+          },
+          "simple_linear_trend": {
+            "n": 439,
+            "p50_mae": 7745.6,
+            "pinball_p10": 1491.5,
+            "pinball_p50": 3872.8,
+            "pinball_p90": 3575.1,
+            "interval_coverage_80pct": 0.5444,
+            "interval_coverage_90pct": 0.6355,
+            "mean_interval_width_80pct": 11197.4,
+            "win_rate_vs_last_year": 0.4533,
+            "active_vs_last_year_n": 300
+          },
+          "quant_engine_calibrated": {
+            "n": 439,
+            "p50_mae": 6938.6,
+            "pinball_p10": 1423.4,
+            "pinball_p50": 3469.3,
+            "pinball_p90": 2426.4,
+            "interval_coverage_80pct": 0.7699,
+            "interval_coverage_90pct": 0.861,
+            "mean_interval_width_80pct": 15950.4,
+            "win_rate_vs_last_year": 0.6063,
+            "active_vs_last_year_n": 381
+          }
+        }
+      }
+    },
+    "by_subject": {
+      "物理": {
+        "last_year": {
+          "n": 2544,
+          "p50_mae": 7778.7,
+          "pinball_p10": 1655.1,
+          "pinball_p50": 3889.3,
+          "pinball_p90": 2760.1,
+          "interval_coverage_80pct": 0.5963,
+          "interval_coverage_90pct": 0.6938,
+          "mean_interval_width_80pct": 14601.1,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 2544,
+          "p50_mae": 8204.3,
+          "pinball_p10": 1666.8,
+          "pinball_p50": 4102.1,
+          "pinball_p90": 3232.9,
+          "interval_coverage_80pct": 0.5224,
+          "interval_coverage_90pct": 0.6211,
+          "mean_interval_width_80pct": 13954.9,
+          "win_rate_vs_last_year": 0.3692,
+          "active_vs_last_year_n": 837
+        },
+        "simple_linear_trend": {
+          "n": 2544,
+          "p50_mae": 8285.1,
+          "pinball_p10": 1753.7,
+          "pinball_p50": 4142.6,
+          "pinball_p90": 3156.4,
+          "interval_coverage_80pct": 0.5275,
+          "interval_coverage_90pct": 0.6246,
+          "mean_interval_width_80pct": 13917.9,
+          "win_rate_vs_last_year": 0.4134,
+          "active_vs_last_year_n": 895
+        },
+        "quant_engine_calibrated": {
+          "n": 2544,
+          "p50_mae": 7301.0,
+          "pinball_p10": 1609.6,
+          "pinball_p50": 3650.5,
+          "pinball_p90": 2256.9,
+          "interval_coverage_80pct": 0.7661,
+          "interval_coverage_90pct": 0.864,
+          "mean_interval_width_80pct": 19340.1,
+          "win_rate_vs_last_year": 0.6157,
+          "active_vs_last_year_n": 2337
+        }
+      },
+      "历史": {
+        "last_year": {
+          "n": 1349,
+          "p50_mae": 2254.4,
+          "pinball_p10": 614.1,
+          "pinball_p50": 1127.2,
+          "pinball_p90": 783.8,
+          "interval_coverage_80pct": 0.6219,
+          "interval_coverage_90pct": 0.7228,
+          "mean_interval_width_80pct": 4215.4,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 1349,
+          "p50_mae": 2341.3,
+          "pinball_p10": 612.1,
+          "pinball_p50": 1170.7,
+          "pinball_p90": 830.1,
+          "interval_coverage_80pct": 0.6056,
+          "interval_coverage_90pct": 0.6909,
+          "mean_interval_width_80pct": 4433.4,
+          "win_rate_vs_last_year": 0.4185,
+          "active_vs_last_year_n": 509
+        },
+        "simple_linear_trend": {
+          "n": 1349,
+          "p50_mae": 2539.8,
+          "pinball_p10": 671.0,
+          "pinball_p50": 1269.9,
+          "pinball_p90": 845.5,
+          "interval_coverage_80pct": 0.5574,
+          "interval_coverage_90pct": 0.6627,
+          "mean_interval_width_80pct": 4429.6,
+          "win_rate_vs_last_year": 0.3382,
+          "active_vs_last_year_n": 553
+        },
+        "quant_engine_calibrated": {
+          "n": 1349,
+          "p50_mae": 2116.2,
+          "pinball_p10": 494.8,
+          "pinball_p50": 1058.1,
+          "pinball_p90": 756.7,
+          "interval_coverage_80pct": 0.8792,
+          "interval_coverage_90pct": 0.9377,
+          "mean_interval_width_80pct": 7556.4,
+          "win_rate_vs_last_year": 0.539,
+          "active_vs_last_year_n": 1154
+        }
+      }
+    },
+    "heldout_2025_by_subject": {
+      "物理": {
+        "last_year": {
+          "n": 1140,
+          "p50_mae": 10201.8,
+          "pinball_p10": 2004.5,
+          "pinball_p50": 5100.9,
+          "pinball_p90": 3733.2,
+          "interval_coverage_80pct": 0.564,
+          "interval_coverage_90pct": 0.6737,
+          "mean_interval_width_80pct": 17263.2,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 1140,
+          "p50_mae": 10824.8,
+          "pinball_p10": 1998.8,
+          "pinball_p50": 5412.4,
+          "pinball_p90": 4426.8,
+          "interval_coverage_80pct": 0.4956,
+          "interval_coverage_90pct": 0.6061,
+          "mean_interval_width_80pct": 16987.3,
+          "win_rate_vs_last_year": 0.35,
+          "active_vs_last_year_n": 360
+        },
+        "simple_linear_trend": {
+          "n": 1140,
+          "p50_mae": 10432.7,
+          "pinball_p10": 2043.6,
+          "pinball_p50": 5216.3,
+          "pinball_p90": 4119.1,
+          "interval_coverage_80pct": 0.5289,
+          "interval_coverage_90pct": 0.6281,
+          "mean_interval_width_80pct": 16904.8,
+          "win_rate_vs_last_year": 0.4776,
+          "active_vs_last_year_n": 379
+        },
+        "quant_engine_calibrated": {
+          "n": 1140,
+          "p50_mae": 9644.0,
+          "pinball_p10": 2074.9,
+          "pinball_p50": 4822.0,
+          "pinball_p90": 2940.7,
+          "interval_coverage_80pct": 0.7386,
+          "interval_coverage_90pct": 0.8535,
+          "mean_interval_width_80pct": 23482.9,
+          "win_rate_vs_last_year": 0.6483,
+          "active_vs_last_year_n": 1052
+        }
+      },
+      "历史": {
+        "last_year": {
+          "n": 541,
+          "p50_mae": 2100.7,
+          "pinball_p10": 563.5,
+          "pinball_p50": 1050.4,
+          "pinball_p90": 706.5,
+          "interval_coverage_80pct": 0.6691,
+          "interval_coverage_90pct": 0.7708,
+          "mean_interval_width_80pct": 4857.2,
+          "win_rate_vs_last_year": null,
+          "active_vs_last_year_n": 0
+        },
+        "robust_multi_year_median": {
+          "n": 541,
+          "p50_mae": 2261.7,
+          "pinball_p10": 576.9,
+          "pinball_p50": 1130.9,
+          "pinball_p90": 784.5,
+          "interval_coverage_80pct": 0.6414,
+          "interval_coverage_90pct": 0.7338,
+          "mean_interval_width_80pct": 5105.3,
+          "win_rate_vs_last_year": 0.4348,
+          "active_vs_last_year_n": 207
+        },
+        "simple_linear_trend": {
+          "n": 541,
+          "p50_mae": 2410.5,
+          "pinball_p10": 630.7,
+          "pinball_p50": 1205.2,
+          "pinball_p90": 793.8,
+          "interval_coverage_80pct": 0.5933,
+          "interval_coverage_90pct": 0.7024,
+          "mean_interval_width_80pct": 5096.8,
+          "win_rate_vs_last_year": 0.3053,
+          "active_vs_last_year_n": 226
+        },
+        "quant_engine_calibrated": {
+          "n": 541,
+          "p50_mae": 2018.3,
+          "pinball_p10": 498.5,
+          "pinball_p50": 1009.2,
+          "pinball_p90": 747.3,
+          "interval_coverage_80pct": 0.9316,
+          "interval_coverage_90pct": 0.9667,
+          "mean_interval_width_80pct": 9022.6,
+          "win_rate_vs_last_year": 0.5194,
+          "active_vs_last_year_n": 439
+        }
+      }
+    },
+    "lineage_coverage": {
+      "by_year": {
+        "2022": {
+          "total_gt_groups": 1438,
+          "linked_evaluated_groups": 620,
+          "unlinked_new_groups": 818,
+          "coverage_rate": 0.4312
+        },
+        "2023": {
+          "total_gt_groups": 1462,
+          "linked_evaluated_groups": 770,
+          "unlinked_new_groups": 692,
+          "coverage_rate": 0.5267
+        },
+        "2024": {
+          "total_gt_groups": 2834,
+          "linked_evaluated_groups": 822,
+          "unlinked_new_groups": 2012,
+          "coverage_rate": 0.29
+        },
+        "2025": {
+          "total_gt_groups": 2975,
+          "linked_evaluated_groups": 1681,
+          "unlinked_new_groups": 1294,
+          "coverage_rate": 0.565
+        }
+      },
+      "heldout_2025": {
+        "total_gt_groups": 2975,
+        "linked_evaluated_groups": 1681,
+        "unlinked_new_groups": 1294,
+        "coverage_rate": 0.565
+      },
+      "overall": {
+        "total_gt_groups": 8709,
+        "linked_evaluated_groups": 3893,
+        "unlinked_new_groups": 4816,
+        "coverage_rate": 0.447
+      }
+    },
+    "evaluation_disclosures": {
+      "point_forecast_spec": "3-parameter zero-intercept supply-demand log-elasticity (group plan expand/shrink + school total plan shift); prior-year jump hinge widens uncertainty scale only (COEFF_JUMP_HINGE=0.0).",
+      "proxy_vs_official_basis": "2021-2024 historical group labels use historical_major_max proxy (max admitted rank across majors in the group); 2025 held-out ground truth uses official group cutoffs (actual_group_min_rank).",
+      "unlinked_groups_policy": "Groups without traceable pre-target lineage (new/split/unmatched codes) are excluded from rolling-origin backtest comparisons and use conservative widened prior uncertainty (PROVISIONAL) in production.",
+      "test_set_reuse_disclosure": "All 3 point-forecast coefficients were fitted strictly on 2022-2024 causal folds (zero 2025 regression fitting); however, model-family selection and pruning COEFF_JUMP_HINGE observed 2025 summary ablation metrics. True zero-contact out-of-sample validation requires 2026 official cutoffs or an unseen province."
+    }
+  }
+}

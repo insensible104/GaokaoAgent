@@ -3,7 +3,6 @@
 from .policy import MemoryPolicyDecision, MemoryPolicyError, MemoryWritePolicy
 from .retrieval import MemoryRecall, MemoryReference, Retriever
 from .store import MemoryStore
-from .dream import DreamConsolidator
 
 __all__ = [
     "MemoryPolicyDecision",
@@ -13,5 +12,4 @@ __all__ = [
     "MemoryStore",
     "MemoryWritePolicy",
     "Retriever",
-    "DreamConsolidator",
 ]
