@@ -29,6 +29,7 @@ from gaokao_v2.core.schemas import (
     RunStatus,
     WhatIfPatch,
 )
+from gaokao_v2.core.supervisor import PolicyName, resolve_policy
 from gaokao_v2.domains.gaokao.evidence_store import LocalCuratedEvidenceConnector
 from gaokao_v2.domains.gaokao.guangdong_adapter import GuangdongAdapter
 from gaokao_v2.domains.gaokao.market_clearinghouse import LocalMarketClearinghouse
@@ -50,12 +51,15 @@ def _repo_root() -> Path:
 
 
 class CreateRunRequest(BaseModel):
+    """Create one run with a named built-in policy. Fixed-batch V2 remains the default."""
+
     model_config = ConfigDict(extra="forbid")
 
     profile: ConcessionProfile
     official_only: bool = False
     require_evidence_resolution: bool = False
     enable_web_search: bool = False
+    supervisor_policy: PolicyName = "v2_fixed"
     enable_autonomous_repair: bool = False
     run_id: str | None = None
 
@@ -200,7 +204,7 @@ def create_app(
     )
     clearinghouse = LocalMarketClearinghouse()
 
-    def _build_harness(*, enable_live: bool) -> AgentHarness:
+    def _build_harness(*, enable_live: bool, policy: PolicyName = "v2_fixed") -> AgentHarness:
         connector = HybridEvidenceConnector(
             local_connector=local_connector,
             search_client=live_search,
@@ -214,6 +218,7 @@ def create_app(
             evidence_connector=connector,
             model_client=resolved_model_client,
             clearinghouse=clearinghouse,
+            supervisor_policy=resolve_policy(policy),
         )
 
     base_harness = _build_harness(enable_live=False)
@@ -285,7 +290,7 @@ def create_app(
 
     @api.post("/api/runs")
     async def create_run(req: CreateRunRequest) -> dict[str, Any]:
-        runner = _build_harness(enable_live=req.enable_web_search) if req.enable_web_search else base_harness
+        runner = _build_harness(enable_live=req.enable_web_search, policy=req.supervisor_policy)
         state = await asyncio.to_thread(
             runner.start_run,
             req.profile,

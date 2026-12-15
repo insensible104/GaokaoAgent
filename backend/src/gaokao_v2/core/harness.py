@@ -4,21 +4,31 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-import json
 import statistics
 import uuid
 from typing import Any, Literal
 
-from .agents import ActionMask, ArtifactGroundingVerifier, EvidenceResearchSubagent, Orchestrator, PlanAuditor
+from .agents import (
+    ActionMask,
+    ArtifactGroundingVerifier,
+    EvidenceResearchSubagent,
+    Orchestrator,
+    PlanAuditor,
+)
 from .event_store import EventStore
-from .protocols import EvidenceConnector, MarketClearingEngine, ModelClient, ProvinceAdapter
+from .protocols import (
+    EvidenceConnector,
+    MarketClearingEngine,
+    ModelClient,
+    ProvinceAdapter,
+)
 from .reducer import canonical_json, verify_replay
 from .schemas import (
     AdmissionUnit,
     AuditReport,
     ConcessionProfile,
-    EvidenceCard,
     EventType,
+    EvidenceCard,
     MarketShockEvent,
     MarketSimulationResult,
     PendingWait,
@@ -26,10 +36,19 @@ from .schemas import (
     RankedChoice,
     RepairAttemptRecord,
     ReplayResult,
+    RunEvent,
     RunState,
     RunStatus,
     SignoffRecord,
     utc_now_iso,
+)
+from .supervisor import (
+    FixedBatchPolicy,
+    InvalidDecision,
+    Observation,
+    SupervisorPolicy,
+    resolve_policy,
+    validate_decision,
 )
 
 
@@ -58,7 +77,9 @@ class AgentHarness:
         model_client: ModelClient | None = None,
         clearinghouse: MarketClearingEngine | None = None,
         research_budget: int = 3,
+        supervisor_policy: SupervisorPolicy | None = None,
     ) -> None:
+        """Bind execution services and the initial supervisor for new runs."""
         self.store = store
         self.province_adapter = province_adapter
         self.quant_engine = quant_engine
@@ -67,7 +88,10 @@ class AgentHarness:
         self.orchestrator = Orchestrator(model_client=model_client)
         self.model_client = model_client
         self.clearinghouse = clearinghouse
+        if research_budget < 0:
+            raise ValueError("research_budget must be non-negative")
         self.research_budget = research_budget
+        self.supervisor_policy = supervisor_policy if supervisor_policy is not None else FixedBatchPolicy()
 
     def _evaluate_quant(
         self,
@@ -179,6 +203,7 @@ class AgentHarness:
         max_repair_rounds: int = 2,
         actor: str = "user",
     ) -> RunState:
+        """Create a run with pinned policy settings or resume its unfinished work."""
         rid = run_id or f"run_{uuid.uuid4().hex[:12]}"
         self.store.create_run_if_absent(rid)
         state = self.store.get_state(rid)
@@ -187,11 +212,22 @@ class AgentHarness:
             state = self._emit(
                 rid,
                 EventType.RUN_CREATED,
-                {"profile": norm_profile.model_dump(mode="json")},
+                {
+                    "profile": norm_profile.model_dump(mode="json"),
+                    "supervisor_policy": self.supervisor_policy.name,
+                    "research_budget": self.research_budget,
+                    "require_evidence_resolution": require_evidence_resolution,
+                    "official_only": official_only,
+                    "enable_autonomous_repair": enable_autonomous_repair,
+                    "max_repair_rounds": max_repair_rounds,
+                },
                 expected_version=0,
                 idempotency_key=f"{rid}:create",
                 actor=actor,
             )
+        elif state.status != RunStatus.RUNNING:
+            # A retry with the same run ID must not re-enter tools or bypass a wait.
+            return state
         return self._drive_pipeline(
             state,
             official_only=official_only,
@@ -199,6 +235,182 @@ class AgentHarness:
             enable_autonomous_repair=enable_autonomous_repair,
             max_repair_rounds=max_repair_rounds,
         )
+
+    def _reject_decision(self, state: RunState, error: InvalidDecision) -> RunState:
+        return self._emit(
+            state.run_id,
+            EventType.RUN_FAILED,
+            {"reasons": [f"invalid_supervisor_decision:{error}"]},
+            expected_version=state.version,
+            idempotency_key=f"{state.run_id}:a{state.attempt}:invalid_decision",
+        )
+
+    def _research_until_audit(
+        self,
+        state: RunState,
+        *,
+        profile: ConcessionProfile,
+        units: list[AdmissionUnit],
+        as_of: str,
+        official_only: bool,
+        policy: SupervisorPolicy,
+        budget: int,
+        history: dict[str, RunEvent],
+    ) -> RunState:
+        """Execute one validated proposal at a time. The budget is per human attempt."""
+        rid, attempt = state.run_id, state.attempt
+        prefix = f"{rid}:a{attempt}:"
+        visited: list[str] = []
+        # Only recovery has prior research events for this attempt. Reuse accepted
+        # decisions and completed reads, including a batch interrupted midway.
+        recorded = {
+            e.payload["offset"]: tuple(e.payload["targets"])
+            for e in history.values()
+            if e.event_type == EventType.INTENT_RECORDED and "targets" in e.payload
+        }
+        while True:
+            quant = state.quant_result
+            assert quant is not None
+            offset = len(visited)
+            remaining = budget - offset
+            if offset in recorded:
+                targets = recorded[offset]
+                if not targets or len(targets) > remaining:
+                    return self._reject_decision(state, InvalidDecision("invalid_saved_budget"))
+            else:
+                selected = {choice.unit.unit_id for choice in quant.choices}
+                candidates = tuple(
+                    uid for uid in dict.fromkeys(quant.high_voi_unit_ids) if uid in selected and uid not in visited
+                )
+                observation = Observation(
+                    allowed_actions=("research", "audit") if remaining and candidates else ("audit",),
+                    remaining_budget=remaining,
+                    candidates=candidates,
+                    investigated=tuple(visited),
+                    critical_gaps=tuple(
+                        sorted({g.unit_id for g in quant.evidence_gaps if g.severity == "P0" and not g.resolved})
+                    ),
+                )
+                try:
+                    decision = policy.decide(observation)
+                    validate_decision(observation, decision)
+                except InvalidDecision as exc:
+                    return self._reject_decision(state, exc)
+                if decision.action == "audit":
+                    return state
+                targets = decision.unit_ids
+
+            # Keep original event keys for the first (and only baseline) batch.
+            suffix = f":{offset}" if offset else ""
+            evidence_key = prefix + "evidence_batch" + suffix
+            replan_key = prefix + "quant_recomputed_after_evidence" + suffix
+            visited.extend(targets)
+            if replan_key in history:
+                continue
+            if evidence_key in history:
+                cards = [EvidenceCard.model_validate(c) for c in history[evidence_key].payload["cards"]]
+            else:
+                cards = []
+                seen = {c.card_id for c in state.evidence_cards}
+                for unit_id in targets:
+                    state, results = self._investigate(
+                        state,
+                        unit_id,
+                        offset=offset,
+                        targets=targets,
+                        history=history,
+                    )
+                    for card in results:
+                        if card.card_id not in seen:
+                            cards.append(card)
+                            seen.add(card.card_id)
+                if cards:
+                    state = self._emit(
+                        rid,
+                        EventType.EVIDENCE_RECORDED,
+                        {"cards": [c.model_dump(mode="json") for c in cards]},
+                        expected_version=state.version,
+                        idempotency_key=evidence_key,
+                    )
+            if not any(c.status == "admitted" and c.effect_payload for c in cards):
+                continue
+            updated = self._evaluate_quant(
+                profile=profile,
+                units=units,
+                admitted_evidence=[c for c in state.evidence_cards if c.status == "admitted"],
+                as_of=as_of,
+                allow_provisional=not official_only,
+            )
+            state = self._emit(
+                rid,
+                EventType.QUANT_COMPUTED,
+                {"quant_result": updated.model_dump(mode="json")},
+                expected_version=state.version,
+                idempotency_key=replan_key,
+            )
+            if updated.admission_tier == "BLOCKED" or not updated.choices:
+                return self._emit(
+                    rid,
+                    EventType.RUN_BLOCKED,
+                    {"reasons": updated.blocked_reasons or ["blocked_after_evidence_constraints"]},
+                    expected_version=state.version,
+                    idempotency_key=prefix + "blocked_post_ev",
+                )
+
+    def _investigate(
+        self,
+        state: RunState,
+        unit_id: str,
+        *,
+        offset: int,
+        targets: tuple[str, ...],
+        history: dict[str, RunEvent],
+    ) -> tuple[RunState, list[EvidenceCard]]:
+        rid, attempt = state.run_id, state.attempt
+        ev_intent_id = f"intent_ev_{unit_id}_a{attempt}"
+        prefix = f"{rid}:a{attempt}:{ev_intent_id}"
+        completed = history.get(prefix + ":out")
+        if completed is not None and "cards" in completed.payload:
+            return state, [EvidenceCard.model_validate(c) for c in completed.payload["cards"]]
+        state = self._emit(
+            rid,
+            EventType.INTENT_RECORDED,
+            {
+                "intent_id": ev_intent_id,
+                "action": "evidence_subagent",
+                "args_hash": _args_hash({"unit_id": unit_id}),
+                "attempt": attempt,
+                "offset": offset,
+                "targets": list(targets),
+            },
+            expected_version=state.version,
+            idempotency_key=prefix + ":rec",
+            intent_id=ev_intent_id,
+        )
+        cards, trace, sub_mode = self.evidence_subagent.investigate_unit(state, unit_id)
+        state = self._emit(
+            rid,
+            EventType.TOOL_BATCH_EXECUTED,
+            {
+                "agent": "EvidenceResearchSubagent",
+                "unit_id": unit_id,
+                "calls": trace["calls"],
+                "parallel_batches": trace["parallel_batches"],
+            },
+            expected_version=state.version,
+            idempotency_key=prefix + ":tools",
+            mode=sub_mode,
+        )
+        state = self._emit(
+            rid,
+            EventType.OUTCOME_RECORDED,
+            {"intent_id": ev_intent_id, "trace": trace, "cards": [c.model_dump(mode="json") for c in cards]},
+            expected_version=state.version,
+            idempotency_key=prefix + ":out",
+            mode=sub_mode,
+            intent_id=ev_intent_id,
+        )
+        return state, cards
 
     def _drive_pipeline(
         self,
@@ -213,6 +425,19 @@ class AgentHarness:
         attempt = state.attempt
         assert state.profile is not None
         profile = self.province_adapter.normalize_profile(state.profile)
+
+        # Bind choices to the run, including when resumed by a different API instance.
+        events = self.store.load_events(rid)
+        config = events[0].payload
+        name = config.get("supervisor_policy", FixedBatchPolicy.name)
+        policy = self.supervisor_policy if self.supervisor_policy.name == name else resolve_policy(name)
+        budget = min(self.research_budget, config.get("research_budget", self.research_budget))
+        require_evidence_resolution = require_evidence_resolution or config.get("require_evidence_resolution", False)
+        official_only = official_only or config.get("official_only", False)
+        if config.get("enable_autonomous_repair"):
+            enable_autonomous_repair = True
+            max_repair_rounds = config["max_repair_rounds"]
+        history = {e.idempotency_key: e for e in events if e.idempotency_key.startswith(f"{rid}:a{attempt}:")}
 
         # Step 1: Check mandatory profile fields; suspend cleanly with wait_token if missing.
         missing: list[str] = []
@@ -270,39 +495,44 @@ class AgentHarness:
             as_of=as_of,
             allow_provisional=not official_only,
         )
-        admitted_cards = [c for c in state.evidence_cards if c.status == "admitted"]
-        quant_res = self._evaluate_quant(
-            profile=profile,
-            units=units,
-            admitted_evidence=admitted_cards,
-            as_of=as_of,
-            allow_provisional=not official_only,
-        )
+        if f"{rid}:a{attempt}:quant_computed" not in history:
+            admitted_cards = [c for c in state.evidence_cards if c.status == "admitted"]
+            quant_res = self._evaluate_quant(
+                profile=profile,
+                units=units,
+                admitted_evidence=admitted_cards,
+                as_of=as_of,
+                allow_provisional=not official_only,
+            )
 
-        state = self._emit(
-            rid,
-            EventType.OUTCOME_RECORDED,
-            {
-                "intent_id": quant_intent_id,
-                "trace": {
-                    "role": "QuantEngine",
-                    "admission_tier": quant_res.admission_tier,
-                    "recalled": quant_res.candidate_recall_count,
-                    "selected": len(quant_res.choices),
-                    "mode": "deterministic",
+            state = self._emit(
+                rid,
+                EventType.OUTCOME_RECORDED,
+                {
+                    "intent_id": quant_intent_id,
+                    "trace": {
+                        "role": "QuantEngine",
+                        "admission_tier": quant_res.admission_tier,
+                        "recalled": quant_res.candidate_recall_count,
+                        "selected": len(quant_res.choices),
+                        "mode": "deterministic",
+                    },
                 },
-            },
-            expected_version=state.version,
-            idempotency_key=f"{rid}:a{attempt}:{quant_intent_id}:out",
-            intent_id=quant_intent_id,
-        )
-        state = self._emit(
-            rid,
-            EventType.QUANT_COMPUTED,
-            {"quant_result": quant_res.model_dump(mode="json")},
-            expected_version=state.version,
-            idempotency_key=f"{rid}:a{attempt}:quant_computed",
-        )
+                expected_version=state.version,
+                idempotency_key=f"{rid}:a{attempt}:{quant_intent_id}:out",
+                intent_id=quant_intent_id,
+            )
+            state = self._emit(
+                rid,
+                EventType.QUANT_COMPUTED,
+                {"quant_result": quant_res.model_dump(mode="json")},
+                expected_version=state.version,
+                idempotency_key=f"{rid}:a{attempt}:quant_computed",
+            )
+
+        # Recovery uses the last persisted ranking, including any subsequent replan.
+        assert state.quant_result is not None
+        quant_res = state.quant_result
 
         # Short-circuit immediately on Tier-1 hard block (zero wasted downstream calls!)
         adapter_prov = str(getattr(self.province_adapter, "province_name", "") or "").strip()
@@ -324,85 +554,15 @@ class AgentHarness:
                 idempotency_key=f"{rid}:a{attempt}:blocked",
             )
 
-        # Step 3: VoI-driven isolated EvidenceResearchSubagent (only high-VoI units up to budget)
-        newly_admitted_cards: list[EvidenceCard] = []
-        existing_ids = {c.card_id for c in state.evidence_cards}
-        for unit_id in quant_res.high_voi_unit_ids[: self.research_budget]:
-            ev_intent_id = f"intent_ev_{unit_id}_a{attempt}"
-            state = self._emit(
-                rid,
-                EventType.INTENT_RECORDED,
-                {
-                    "intent_id": ev_intent_id,
-                    "action": "evidence_subagent",
-                    "args_hash": _args_hash({"unit_id": unit_id}),
-                    "attempt": attempt,
-                },
-                expected_version=state.version,
-                idempotency_key=f"{rid}:a{attempt}:{ev_intent_id}:rec",
-                intent_id=ev_intent_id,
-            )
-            cards, trace, sub_mode = self.evidence_subagent.investigate_unit(state, unit_id)
-            state = self._emit(
-                rid,
-                EventType.TOOL_BATCH_EXECUTED,
-                {
-                    "agent": "EvidenceResearchSubagent",
-                    "unit_id": unit_id,
-                    "calls": trace["calls"],
-                    "parallel_batches": trace["parallel_batches"],
-                },
-                expected_version=state.version,
-                idempotency_key=f"{rid}:a{attempt}:{ev_intent_id}:tools",
-                mode=sub_mode,
-            )
-            state = self._emit(
-                rid,
-                EventType.OUTCOME_RECORDED,
-                {"intent_id": ev_intent_id, "trace": trace},
-                expected_version=state.version,
-                idempotency_key=f"{rid}:a{attempt}:{ev_intent_id}:out",
-                mode=sub_mode,
-                intent_id=ev_intent_id,
-            )
-            for card in cards:
-                if card.card_id not in existing_ids:
-                    existing_ids.add(card.card_id)
-                    newly_admitted_cards.append(card)
-
-        if newly_admitted_cards:
-            state = self._emit(
-                rid,
-                EventType.EVIDENCE_RECORDED,
-                {"cards": [c.model_dump(mode="json") for c in newly_admitted_cards]},
-                expected_version=state.version,
-                idempotency_key=f"{rid}:a{attempt}:evidence_batch",
-            )
-            # Recompute quant if any admitted card carries structured effect_payload
-            if any(c.status == "admitted" and c.effect_payload for c in newly_admitted_cards):
-                quant_res = self._evaluate_quant(
-                    profile=profile,
-                    units=units,
-                    admitted_evidence=[c for c in state.evidence_cards if c.status == "admitted"],
-                    as_of=as_of,
-                    allow_provisional=not official_only,
-                )
-                state = self._emit(
-                    rid,
-                    EventType.QUANT_COMPUTED,
-                    {"quant_result": quant_res.model_dump(mode="json")},
-                    expected_version=state.version,
-                    idempotency_key=f"{rid}:a{attempt}:quant_recomputed_after_evidence",
-                )
-                if quant_res.admission_tier == "BLOCKED" or not quant_res.choices:
-                    return self._emit(
-                        rid,
-                        EventType.RUN_BLOCKED,
-                        {"reasons": quant_res.blocked_reasons or ["blocked_after_evidence_constraints"]},
-                        expected_version=state.version,
-                        idempotency_key=f"{rid}:a{attempt}:blocked_post_ev",
-                    )
-
+        # Step 3: supervisor proposes targets. Only the harness can spend budget or apply evidence.
+        state = self._research_until_audit(
+            state, profile=profile, units=units, as_of=as_of, official_only=official_only,
+            policy=policy, budget=budget, history=history,
+        )
+        if state.status in (RunStatus.BLOCKED, RunStatus.FAILED):
+            return state
+        assert state.quant_result is not None
+        quant_res = state.quant_result
         unresolved_p0 = [g for g in quant_res.evidence_gaps if g.severity == "P0" and not g.resolved]
         if require_evidence_resolution and unresolved_p0:
             wait_token = f"wt_{rid}_a{attempt}_evidence"
@@ -442,18 +602,30 @@ class AgentHarness:
                 idempotency_key=f"{rid}:a{attempt}:audit_blocked",
             )
 
-        if enable_autonomous_repair:
+        observation = Observation(
+            allowed_actions=("repair", "report") if enable_autonomous_repair else ("report",),
+            remaining_budget=0,
+            warning_count=len(audit_report.warnings),
+        )
+        try:
+            decision = policy.decide(observation)
+            validate_decision(observation, decision)
+        except InvalidDecision as exc:
+            return self._reject_decision(state, exc)
+        if decision.action == "repair":
             state, _ = self._run_autonomous_repair_cycle(
                 state,
                 max_repair_rounds=max_repair_rounds,
                 official_only=official_only,
+                require_evidence_resolution=require_evidence_resolution,
                 preloaded_units=units,
             )
             if state.quant_result is not None:
                 quant_res = state.quant_result
 
         # Step 5: Orchestrator Draft Commit + Grounding Verifier + ActionMask
-        assert "commit_final_plan" in ActionMask.allowed_actions(state)
+        if "commit_final_plan" not in ActionMask.allowed_actions(state):
+            raise DeliveryBlockedError("report_requires_audit")
         draft_text, orch_mode, orch_trace = self.orchestrator.compose_report(state)
         grounding_errors = ArtifactGroundingVerifier.verify(
             draft_text=draft_text,
@@ -472,7 +644,7 @@ class AgentHarness:
         state = self._emit(
             rid,
             EventType.DRAFT_COMMITTED,
-            {"draft_report": draft_text, "trace": orch_trace},
+            {"draft_report": draft_text, "trace": orch_trace, "supervisor_action": decision.action},
             expected_version=state.version,
             idempotency_key=f"{rid}:a{attempt}:draft_committed",
             mode=orch_mode,
@@ -518,12 +690,22 @@ class AgentHarness:
         enable_autonomous_repair: bool = False,
         max_repair_rounds: int = 2,
     ) -> RunState:
+        """Accept a human response and continue under the original policy and evidence requirements."""
         state = self.store.get_state(run_id)
         if state.pending_wait is not None and wait_token is not None:
             if wait_token != state.pending_wait.wait_token:
                 raise InvalidWaitTokenError(
                     f"wait_token mismatch: expected={state.pending_wait.wait_token} got={wait_token}"
                 )
+
+        if action == "counselor_signoff" and (
+            "submit_counselor_signoff" not in ActionMask.allowed_actions(state)
+            or not state.draft_report
+            or state.manifest is None
+            or state.audit_report is None
+            or state.audit_report.verdict != "PASS"
+        ):
+            raise DeliveryBlockedError("cannot_signoff_before_review")
 
         resume_key = f"{run_id}:v{expected_version}:{action}:{wait_token or 'nowt'}"
         # Verify CAS before making modifications; store.append_event handles idempotent replay too!
@@ -779,6 +961,7 @@ class AgentHarness:
         *,
         max_repair_rounds: int = 2,
         official_only: bool = False,
+        require_evidence_resolution: bool = False,
         preloaded_units: list[AdmissionUnit] | None = None,
     ) -> tuple[RunState, bool]:
         if (
@@ -1074,6 +1257,9 @@ class AgentHarness:
                 gate1_ok = (
                     cand_q.admission_tier != "BLOCKED"
                     and len(cand_q.choices) >= min(len(base_choices), 3)
+                    and not (require_evidence_resolution and any(
+                        gap.severity == "P0" and not gap.resolved for gap in cand_q.evidence_gaps
+                    ))
                     and cand_audit.verdict == "PASS"
                     and concession_ok
                 )
@@ -1214,6 +1400,7 @@ class AgentHarness:
         max_repair_rounds: int = 2,
         official_only: bool = False,
     ) -> tuple[RunState, bool]:
+        """Evaluate bounded repairs subject to the run's original constraints."""
         state = self.store.get_state(run_id)
         if (
             state.profile is None
@@ -1242,17 +1429,20 @@ class AgentHarness:
         )
         cycle_prefix = f"{rid}:a{attempt}" if prior_cycles == 0 else f"{rid}:a{attempt}:c{prior_cycles + 1}"
 
+        config = self.store.load_events(run_id)[0].payload
         state, repaired = self._run_autonomous_repair_cycle(
             state,
             max_repair_rounds=max_repair_rounds,
-            official_only=official_only,
+            official_only=official_only or config.get("official_only", False),
+            require_evidence_resolution=config.get("require_evidence_resolution", False),
         )
         if repaired and state.quant_result is not None and state.status in (
             RunStatus.WAITING_REVIEW,
             RunStatus.COMPLETED_DRAFT,
             RunStatus.COMPLETED_SIGNED,
         ):
-            assert "commit_final_plan" in ActionMask.allowed_actions(state)
+            if "commit_final_plan" not in ActionMask.allowed_actions(state):
+                raise DeliveryBlockedError("report_requires_audit")
             draft_text, orch_mode, orch_trace = self.orchestrator.compose_report(state)
             grounding_errors = ArtifactGroundingVerifier.verify(
                 draft_text=draft_text,
@@ -1301,16 +1491,24 @@ class AgentHarness:
         return state, repaired
 
     def replay(self, run_id: str) -> ReplayResult:
+        """Verify recorded events without rerunning the supervisor, tools or models."""
         return verify_replay(self.store, run_id)
 
     def recover_unsettled_intents(self, run_id: str, *, official_only: bool = False) -> RunState:
-        """Recover from a simulated mid-flight crash right after INTENT_RECORDED."""
+        """Resume in-flight reads, including a crash between evidence commit and requantization."""
         state = self.store.get_state(run_id)
         if not state.pending_intents:
-            return state
+            if state.status != RunStatus.RUNNING:
+                return state
+            last = self.store.load_events(run_id)[-1]
+            if last.event_type not in (
+                EventType.QUANT_COMPUTED, EventType.EVIDENCE_RECORDED, EventType.OUTCOME_RECORDED,
+            ):
+                return state
         return self._drive_pipeline(state, official_only=official_only)
 
     def export_deliverable(self, run_id: str) -> dict[str, Any]:
+        """Export only the draft or signed artifact authorized by the current state."""
         state = self.store.get_state(run_id)
         allowed = ActionMask.allowed_actions(state)
         if "export_deliverable" not in allowed:
