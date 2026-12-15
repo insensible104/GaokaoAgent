@@ -47,6 +47,7 @@ from .supervisor import (
     InvalidDecision,
     Observation,
     SupervisorPolicy,
+    candidate_signals,
     resolve_policy,
     validate_decision,
 )
@@ -256,8 +257,8 @@ class AgentHarness:
         policy: SupervisorPolicy,
         budget: int,
         history: dict[str, RunEvent],
-    ) -> RunState:
-        """Execute one validated proposal at a time. The budget is per human attempt."""
+    ) -> RunState | None:
+        """Execute one proposal at a time. Return None if another worker won this decision."""
         rid, attempt = state.run_id, state.attempt
         prefix = f"{rid}:a{attempt}:"
         visited: list[str] = []
@@ -268,13 +269,28 @@ class AgentHarness:
             for e in history.values()
             if e.event_type == EventType.INTENT_RECORDED and "targets" in e.payload
         }
+        plans = {
+            e.payload["offset"]: e.payload
+            for e in history.values()
+            if e.event_type == EventType.SUPERVISOR_DECIDED
+        }
+        previous: dict[str, Any] = {}
+        last_recomputed = False
         while True:
             quant = state.quant_result
             assert quant is not None
             offset = len(visited)
             remaining = budget - offset
-            if offset in recorded:
-                targets = recorded[offset]
+            if offset in plans or offset in recorded:
+                if offset in plans:
+                    previous = plans[offset]
+                    if previous["action"] == "audit":
+                        return state
+                    targets = tuple(previous["targets"])
+                    if recorded.get(offset, targets) != targets:
+                        return self._reject_decision(state, InvalidDecision("saved_target_mismatch"))
+                else:
+                    targets = recorded[offset]
                 if not targets or len(targets) > remaining:
                     return self._reject_decision(state, InvalidDecision("invalid_saved_budget"))
             else:
@@ -287,6 +303,11 @@ class AgentHarness:
                     remaining_budget=remaining,
                     candidates=candidates,
                     investigated=tuple(visited),
+                    signals=candidate_signals(quant, candidates),
+                    previous_candidates=tuple(previous.get("candidates", ())),
+                    previous_plan=tuple(previous.get("remaining_plan", ())),
+                    last_recomputed=last_recomputed,
+                    last_target_removed=bool(visited) and visited[-1] not in selected,
                     critical_gaps=tuple(
                         sorted({g.unit_id for g in quant.evidence_gaps if g.severity == "P0" and not g.resolved})
                     ),
@@ -296,6 +317,38 @@ class AgentHarness:
                     validate_decision(observation, decision)
                 except InvalidDecision as exc:
                     return self._reject_decision(state, exc)
+                plan = decision.plan
+                if plan is not None:
+                    # Persist the chosen step before dispatch. If a second worker won
+                    # this offset, it owns that step, even if the two models disagreed.
+                    mode = "llm" if plan.model_queue is not None else "deterministic"
+                    if plan.fallback_reason:
+                        mode = "fallback"
+                    previous = {
+                        "policy": policy.name,
+                        "offset": offset,
+                        "remaining_budget": remaining,
+                        "quant_digest": quant.quant_digest,
+                        "candidates": list(candidates),
+                        "critical_gaps": list(observation.critical_gaps),
+                        "last_recomputed": last_recomputed,
+                        "action": decision.action,
+                        "targets": list(decision.unit_ids),
+                        "remaining_plan": list(plan.remaining_plan),
+                        "model_queue": list(plan.model_queue) if plan.model_queue is not None else None,
+                        "fallback_reason": plan.fallback_reason,
+                    }
+                    _, state, created = self.store.append_event(
+                        rid,
+                        EventType.SUPERVISOR_DECIDED,
+                        previous,
+                        actor="supervisor",
+                        mode=mode,
+                        expected_version=state.version,
+                        idempotency_key=prefix + f"supervisor:{offset}",
+                    )
+                    if not created:
+                        return None
                 if decision.action == "audit":
                     return state
                 targets = decision.unit_ids
@@ -305,7 +358,8 @@ class AgentHarness:
             evidence_key = prefix + "evidence_batch" + suffix
             replan_key = prefix + "quant_recomputed_after_evidence" + suffix
             visited.extend(targets)
-            if replan_key in history:
+            last_recomputed = replan_key in history
+            if last_recomputed:
                 continue
             if evidence_key in history:
                 cards = [EvidenceCard.model_validate(c) for c in history[evidence_key].payload["cards"]]
@@ -348,6 +402,7 @@ class AgentHarness:
                 expected_version=state.version,
                 idempotency_key=replan_key,
             )
+            last_recomputed = True
             if updated.admission_tier == "BLOCKED" or not updated.choices:
                 return self._emit(
                     rid,
@@ -430,7 +485,9 @@ class AgentHarness:
         events = self.store.load_events(rid)
         config = events[0].payload
         name = config.get("supervisor_policy", FixedBatchPolicy.name)
-        policy = self.supervisor_policy if self.supervisor_policy.name == name else resolve_policy(name)
+        policy = self.supervisor_policy if self.supervisor_policy.name == name else resolve_policy(
+            name, model_client=self.model_client
+        )
         budget = min(self.research_budget, config.get("research_budget", self.research_budget))
         require_evidence_resolution = require_evidence_resolution or config.get("require_evidence_resolution", False)
         official_only = official_only or config.get("official_only", False)
@@ -555,10 +612,13 @@ class AgentHarness:
             )
 
         # Step 3: supervisor proposes targets. Only the harness can spend budget or apply evidence.
-        state = self._research_until_audit(
+        researched = self._research_until_audit(
             state, profile=profile, units=units, as_of=as_of, official_only=official_only,
             policy=policy, budget=budget, history=history,
         )
+        if researched is None:
+            return self.store.get_state(rid)
+        state = researched
         if state.status in (RunStatus.BLOCKED, RunStatus.FAILED):
             return state
         assert state.quant_result is not None
@@ -1503,6 +1563,7 @@ class AgentHarness:
             last = self.store.load_events(run_id)[-1]
             if last.event_type not in (
                 EventType.QUANT_COMPUTED, EventType.EVIDENCE_RECORDED, EventType.OUTCOME_RECORDED,
+                EventType.SUPERVISOR_DECIDED,
             ):
                 return state
         return self._drive_pipeline(state, official_only=official_only)

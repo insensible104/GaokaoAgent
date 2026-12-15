@@ -8,7 +8,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -218,7 +218,7 @@ def create_app(
             evidence_connector=connector,
             model_client=resolved_model_client,
             clearinghouse=clearinghouse,
-            supervisor_policy=resolve_policy(policy),
+            supervisor_policy=resolve_policy(policy, model_client=resolved_model_client),
         )
 
     base_harness = _build_harness(enable_live=False)
@@ -288,8 +288,17 @@ def create_app(
         )
         return res.model_dump(mode="json")
 
+    def _require_api_policy(run_id: str) -> None:
+        # A shared database may also contain offline experiments. Check the saved
+        # policy, not just the policy name supplied on a new HTTP request.
+        events = store.load_events(run_id)
+        if events and events[0].payload.get("supervisor_policy", "v2_fixed") not in get_args(PolicyName):
+            raise HTTPException(status_code=403, detail="offline_supervisor_policy")
+
     @api.post("/api/runs")
     async def create_run(req: CreateRunRequest) -> dict[str, Any]:
+        if req.run_id:
+            await asyncio.to_thread(_require_api_policy, req.run_id)
         runner = _build_harness(enable_live=req.enable_web_search, policy=req.supervisor_policy)
         state = await asyncio.to_thread(
             runner.start_run,
@@ -310,6 +319,7 @@ def create_app(
         run_id: str,
         req: AutonomousRepairRequest | None = None,
     ) -> dict[str, Any]:
+        await asyncio.to_thread(_require_api_policy, run_id)
         options = req or AutonomousRepairRequest()
         try:
             state, repaired = await asyncio.to_thread(
@@ -413,6 +423,7 @@ def create_app(
 
     @api.post("/api/runs/{run_id}/resume")
     async def resume_run(run_id: str, req: ResumeRunRequest) -> dict[str, Any]:
+        await asyncio.to_thread(_require_api_policy, run_id)
         try:
             state = await asyncio.to_thread(
                 base_harness.resume,
@@ -449,6 +460,7 @@ def create_app(
 
     @api.get("/api/runs/{run_id}/export")
     def export_run(run_id: str) -> dict[str, Any]:
+        _require_api_policy(run_id)
         try:
             return base_harness.export_deliverable(run_id)
         except RunNotFoundError as exc:

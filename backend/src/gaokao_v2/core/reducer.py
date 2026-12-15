@@ -106,6 +106,9 @@ def reduce_event(current: RunState, event: RunEvent) -> RunState:
             state.profile = ConcessionProfile.model_validate(merged)
         _invalidate_signoff_if_stale(state)
 
+    elif etype == EventType.SUPERVISOR_DECIDED:
+        state.agent_traces.append({"role": "Supervisor", "mode": event.mode, **p})
+
     elif etype == EventType.INTENT_RECORDED:
         intent = PendingIntent(
             intent_id=event.intent_id or p["intent_id"],
